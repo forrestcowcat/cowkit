@@ -1,4 +1,4 @@
-# CowKit（猫包）0.39.03
+# CowKit（猫包）0.39.06
 
 [English](README.md) · 中文
 
@@ -13,7 +13,7 @@
 | 你想做的事 | 看这里 |
 |---|---|
 | 把 JUCE 程序搬到 Qt 6 | [cowkit_juce](#cowkit_juce) |
-| 把 Motif / X11 程序原样编成 Windows 程序，不装 X server | [cowkit_x11](#cowkit_x11) 加 [cowkit_posix](#cowkit_posix) |
+| 把 Motif / X11 程序原样编成 Windows 程序，不装 X server | [cowkit_x11](#cowkit_x11mine) 加 [cowkit_posix](#cowkit_posix) |
 | 把 Motif 程序改写成原生 Win32 界面或 Qt 界面 | [cowkit_motif](#cowkit_motif) |
 | 把 Win32 程序重新编译搬到 Linux，不用 Wine | [cowkit_winapi（YOURS）](#cowkit_winapiyours) |
 | 把 Qt Widgets 程序搬到安卓 | [cowkit_originals/android](#安卓) |
@@ -83,7 +83,9 @@ Motif、Xt、Xlib 有的东西，命名空间 `cowkit::motif`，分两半。
 
 XEphem 的 Win32 版用的就是第二半。
 
-### cowkit_x11
+### cowkit_x11（MINE）
+
+**MINE = MINE Is Not an Emulator。** 不装 X，胜似装 X。
 **不要 X server 的 libX11。** Motif / Xt / Xlib 程序不改源码，重新编译、链接它，就成了普通的桌面程序。窗口、画图、输入、剪贴板都由它接到本机系统上，画图按 X 服务器的像素规则算。
 
 - 窗口后端有两种：`QT`（Qt 6）和 `WIN32`（只在 Windows，可以完全不带 Qt）。
@@ -133,7 +135,7 @@ Unix 程序搬到 Windows 时缺的 POSIX。
 在你的程序的 CMake 里：
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.03/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.06/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -161,7 +163,7 @@ cmake --build build_yours -j4
 - Direct3D 11 上可以交一批三角形，由显卡带 MSAA 画出来。
 - `win32rhi/qt/` 是给 Qt 5 / Qt 6 程序用的可选适配层。
 
-它可以单独用：`add_subdirectory(cowkit_0.39.03/win32rhi)`，链接 `CowKit::Win32RHI`。
+它可以单独用：`add_subdirectory(cowkit_0.39.06/win32rhi)`，链接 `CowKit::Win32RHI`。
 
 ## 怎么用
 
@@ -169,7 +171,7 @@ cmake --build build_yours -j4
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # 要 cowkit_juce_qt 时
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # 要 cowkit_originals 时
-add_subdirectory(third_party/cowkit_0.39.03)
+add_subdirectory(third_party/cowkit_0.39.06)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```
@@ -210,7 +212,7 @@ cowkit::juce::compareNatural( U"track 2", U"track 10" );   // 小于 0
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。例外有三样，各带自己的许可：X.Org 的颜色名表；X 的 misc-fixed 字体的字形（公有领域）；`cowkit_x11/fonts` 里 B&H 的 LucidaTypewriter 和 Adobe 的 Helvetica、Times、Symbol 点阵字体，见那里的 NOTICE.txt。`cowkit_x11/core/mi` 来自 X.Org 服务器，见那里的 NOTICE.txt；`third_party/` 里的 RtAudio 和 RtMidi 用它们自己的许可。
+MIT，见 [LICENSE](LICENSE)。有几部分带着自己的许可，清单在 [NOTICE](NOTICE)。例外有三样，各带自己的许可：X.Org 的颜色名表；X 的 misc-fixed 字体的字形（公有领域）；`cowkit_x11/fonts` 里 B&H 的 LucidaTypewriter 和 Adobe 的 Helvetica、Times、Symbol 点阵字体，见那里的 NOTICE.txt。`cowkit_x11/core/mi` 来自 X.Org 服务器，见那里的 NOTICE.txt；`third_party/` 里的 RtAudio 和 RtMidi 用它们自己的许可。
 
 从 Qt 源码改来的代码只能用 LGPL / GPL，不在这里，在另一个包 **not_cowkit（菲猫包）** 里。
 

@@ -229,6 +229,26 @@ int main(int argc, char** argv)
     v.setHdrState(false, "No HDR in a test.");
     v.press(1, 1, at.h - 2);
     check(v.running(), "without HDR: the notice says why");
+    // 0.39.05: its title in the program's own colour where the program keeps the place (setSpot); elsewhere as it was
+    for (const bool spot : { false, true }) {
+        View n;
+        n.setSize(v_w, v_h);
+        n.setApi("Test");
+        if (spot)
+            n.setSpot({ 0, 0, 150, 40 }, 30, 60, 0xffff00, 0x00ff00);
+        n.setHdrState(false, "No HDR in a test.");
+        n.clickHdr(10, 20);
+        for (int i = 0; i < 4; ++i)
+            wait(), n.frame(false);
+        std::vector<View::Layer> layers;
+        n.layers(layers);
+        int program = 0, own = 0;
+        for (const View::Layer& l : layers)
+            for (const uint32_t px : l.image->px)
+                program += px == 0xffffff00u, own += px == 0xffffd678u;
+        check(spot ? program > 20 && own == 0 : program == 0 && own > 20,
+              spot ? "the notice's title in the colour of the program's lines" : "the notice's title in its own yellow");
+    }
     setOption("hdrswitch", "off");
 
     gpuLoad();   // whatever it is, it does not fail

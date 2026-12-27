@@ -432,8 +432,13 @@ namespace cowkit::juce {
     }
   } // namespace
 
+  // 0.39.04 (requested by Forrest Cowcat): no smaller than what Qt still rounds up to one pixel (it was 0.01;
+  // JUCE's own smallest height is 0.1). FreeType has no letters 0 pixels high, so Qt then looked for them in every
+  // font of the system: a text in a component not laid out yet stopped the program for 2 seconds (540 fonts).
+  constexpr float kSmallestPointHeight = 0.51f;
+
   QFont withPointHeight(QFont font, float point_height) {
-    font.setPointSizeF(static_cast<qreal>(std::max(point_height, 0.01f) * kPointsPerPixel));
+    font.setPointSizeF(static_cast<qreal>(std::max(point_height, kSmallestPointHeight) * kPointsPerPixel));
     return font;
   }
 

@@ -1014,7 +1014,9 @@ void View::remakeNotice()
     put(im, bl, 12, 18);
     put(im, tr, 16, 13);
     int y = 14 + tp.ascent(true);
-    write(im, left, y, "HDR Unavailable", true, 0xffd678);
+    // [patched] CowKit 0.39.05, requested by Forrest Cowcat (2026-12-27 13:35 "aligned reads 窗口中 hdr unavailable 要特殊照顾
+    // 那个黄要跟 reads 同款黄"): where the display is two lines in the program's colours (setSpot), in the first line's colour
+    write(im, left, y, "HDR Unavailable", true, place_ == Spot ? spotRgb1_ : 0xffd678);
     y += tp.height(true) + 5 - tp.ascent(true) + tp.ascent(false);
     for (const std::string& s : lines) {
         write(im, left, y, s, false, 0xdee6f0);

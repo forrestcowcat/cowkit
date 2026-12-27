@@ -1,0 +1,20 @@
+Parts of CowKit not under the MIT licence in LICENSE
+====================================================
+
+These parts of CowKit are not Forrest Cowcat's work and are not under the MIT licence in LICENSE; he chose
+to keep them in CowKit:
+- the table of X11 color names in cowkit_motif/Xlib/x11ColorNames_qt.cpp (ax11NamedColors), which
+  is X.Org's rgb.txt, under its own licence (The Open Group's X11 licence): see
+  cowkit_motif/Xlib/x11ColorNames_LICENSE.txt;
+- the glyphs of the fonts in cowkit_motif/Xlib/fonts/ (and the letters' pixels in
+  cowkit_motif/tests/fixed_fonts_bitmaps.h), which are X's misc-fixed fonts 9x15 and 7x13B,
+  public domain ("Public domain font.  Share and enjoy."): see cowkit_motif/Xlib/fonts/NOTICE.txt.
+- (0.37.2) the same two, copied into cowkit_x11: the colour table in cowkit_x11/core/colors.cpp
+  (see cowkit_x11/x11ColorNames_LICENSE.txt) and the glyphs of the fonts in cowkit_x11/fonts/
+  (X.Org's misc-fixed 6x13, 6x10, 7x13, 8x13, 7x13B, 9x15; see cowkit_x11/fonts/NOTICE.txt).
+  cowkit_x11/core/xraster.cpp follows the pixel rules of the X.Org server (fb/, mi/; MIT licence),
+  as its comments say file by file.
+- the bitmap fonts in cowkit_x11/fonts/ that are not misc-fixed: B&H's LucidaTypewriter and Adobe's
+  Helvetica, Times and Symbol, under their own notices: see cowkit_x11/fonts/NOTICE.txt.
+- cowkit_x11/core/mi/, from the X.Org server, under its own notices: see the NOTICE.txt there.
+- third_party/: RtAudio and RtMidi, under their own licences: see the LICENSE in each folder.

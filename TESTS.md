@@ -1,5 +1,51 @@
 # CowKit 测试清单和记录
 
+## 0.39.06 · LICENSE 和 NOTICE
+
+### 要测的
+1. licensee（GitHub 用的判定程序）：0.39.05 认不出，0.39.06 是 MIT。
+2. 推上去以后，GitHub 侧栏显示 MIT License（Forrest 看）。
+
+### 实际测过的
+（Linux，2026-12-27，licensee 10.1.0）
+1. 0.39.05：NOASSERTION，跟 MIT 模板相似 36.83%。0.39.06：MIT，100%（Exact）。
+2. 等推上去（Forrest）。
+没测：代码没改，没有重编。
+
+## 0.39.05 · 头文件里的中文注释
+
+### 要测的
+1. tools/prelude_ascii_check.py：0 行；拿 0.39.04 的头文件去查要 FAIL。
+2. Consed 换上它：Motif、Win32 两个 GUI 编得过，测试全过。
+3. **Windows**：Consed 的 Motif 编译日志里没有 C4819。
+4. gfxhudtest：提示标题的颜色两项；改回去要 FAIL。
+5. Consed 的 Aligned Reads 右键点 HDR：标题跟 read 名字一个黄；trace 窗口的不变。
+
+### 实际测过的
+（Linux，2026-12-27，GCC 13.3、MinGW-w64 13、Wine 9；只测增量）
+1. 29 个头文件 0 行；0.39.04 的 FAIL（10 行）。
+2. Consed 29.4.0.108：Linux 的 Motif（Qt 6.4.2，QPainter）17 项里 15 过、2 跳过（没有显卡），cowkit_x11 的测试在里面；Win32 用 MinGW 编，Wine 里跑了 contig、mainmenus、socket、win32rhi_look，过。
+3. 等 Windows（Forrest）。
+4. 过；改回去第二项 FAIL。
+5. 等 Windows（Forrest）。
+没测：cowkit_juce、cowkit_originals、cowkit_motif、cowkit_winapi 没重编（没改）。
+
+## 0.39.04 · 字号下限、日志
+
+### 要测的
+1. cowkit_juce_tests 10、cowkit_juce_qt_tests 25、cowkit_originals_tests 13 个类全过，0 警告。
+2. 反面对照：下限改回 0.01，GlyphArrangementTest::smallestSizeIsOnePixel 要 FAIL；不关日志就删，Windows 上 AppLogTest 要 FAIL（Linux 删得掉开着的文件，查不出）。
+3. **Windows**：AppLogTest 不再打 "QTemporaryDir: Unable to remove"；中文文件夹里的日志写得出来。
+4. Vital 第一次往振荡器里拖音频不停顿（Linux）。
+
+### 实际测过的
+（Linux，2026-12-27，跟 Vital 1.0.6.93 一起编）
+1. 10 / 25 / 13 全过（originals 在 offscreen、xcb 上各一遍），0 警告；改的两个文件按 Windows 的 Qt 头文件（MinGW-w64）查语法，带和不带命名空间 0 条。
+2. 下限改回 0.01：smallestSizeIsOnePixel FAIL。日志那半只有 Windows 查得出，等 Windows。
+3. 等 Windows（Forrest）。
+4. Vital 第一次拖音频进振荡器：最长的一次停顿 2500 → 198 ms。
+没测：cowkit_motif、cowkit_posix、cowkit_x11、cowkit_win32、cowkit_winapi 没重编（没改）；Qt 5 没编。
+
 ## 0.39.03 · deploy_yours.sh
 
 ### 要测的

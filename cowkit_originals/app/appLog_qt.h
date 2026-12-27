@@ -36,6 +36,11 @@ namespace cowkit::originals {
 // terminal, as Consed); a path given: that file, on every system.
 void setUpAppLog_qt( const QString& soLogPath = QString() );
 
+// 0.39.04: closes the log file and gives Qt's messages back to whoever had them before; it can then be
+// set up again.  For who wants to move or delete the file while the program runs (Windows deletes no open
+// file); a program that ends needs no call, every line is written at once.
+void closeAppLog_qt();
+
 }   // namespace cowkit::originals
 
 #endif

@@ -38,6 +38,8 @@ namespace cowkit::originals {
 namespace {
 
 FILE* s_pLogFile_qt = nullptr;
+bool s_bSetUp_qt = false;
+QtMessageHandler s_pHandlerBefore_qt = nullptr;   // 0.39.04
 
 void appMessageHandler_qt( QtMsgType type, const QMessageLogContext&, const QString& soMsg )
 {
@@ -65,8 +67,7 @@ void appMessageHandler_qt( QtMsgType type, const QMessageLogContext&, const QStr
 
 void setUpAppLog_qt( const QString& soLogPath )
 {
-   static bool bDone = false;
-   if ( bDone ) return;
+   if ( s_bSetUp_qt ) return;
    QString soPath = soLogPath;
 #ifdef _WIN32
    if ( soPath.isEmpty() )
@@ -77,12 +78,31 @@ void setUpAppLog_qt( const QString& soLogPath )
    const QByteArray abSystem = QSysInfo::kernelType().toUtf8();
    const char* szSystem = abSystem.constData();
 #endif
-   bDone = true;
+   s_bSetUp_qt = true;
+#ifdef _WIN32
+   // 0.39.04: the path as Windows has it.  std::fopen took it in the system's 8-bit code page, so a program in a
+   // folder named in letters that page lacks (Chinese on an English Windows) got no log
+   if ( _wfopen_s( &s_pLogFile_qt, reinterpret_cast<const wchar_t*>( soPath.utf16() ), L"w" ) != 0 )
+      s_pLogFile_qt = nullptr;
+#else
    s_pLogFile_qt = std::fopen( QFile::encodeName( soPath ).constData(), "w" );
-   qInstallMessageHandler( appMessageHandler_qt );
+#endif
+   s_pHandlerBefore_qt = qInstallMessageHandler( appMessageHandler_qt );
    qInfo( "=== %s (%s, %s) started %s ===", qUtf8Printable( UiSettings::productName() ),
           qUtf8Printable( UiSettings::config().soVersion ), szSystem,
           qUtf8Printable( QDateTime::currentDateTime().toString( QStringLiteral( "yyyy-MM-dd hh:mm:ss" ) ) ) );
+}
+
+void closeAppLog_qt()
+{
+   if ( !s_bSetUp_qt ) return;
+   qInstallMessageHandler( s_pHandlerBefore_qt );
+   s_pHandlerBefore_qt = nullptr;
+   if ( s_pLogFile_qt ) {
+      std::fclose( s_pLogFile_qt );
+      s_pLogFile_qt = nullptr;
+   }
+   s_bSetUp_qt = false;
 }
 
 }   // namespace cowkit::originals

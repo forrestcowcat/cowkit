@@ -1,4 +1,4 @@
-# CowKit 0.39.03
+# CowKit 0.39.06
 
 English · [中文](README.zh-CN.md)
 
@@ -13,7 +13,7 @@ All of it comes from porting real programs. When a JUCE, Motif or Win32 program 
 | What you want to do | Look at |
 |---|---|
 | Move a JUCE program to Qt 6 | [cowkit_juce](#cowkit_juce) |
-| Compile a Motif / X11 program for Windows as it is, with no X server | [cowkit_x11](#cowkit_x11) and [cowkit_posix](#cowkit_posix) |
+| Compile a Motif / X11 program for Windows as it is, with no X server | [cowkit_x11](#cowkit_x11-mine) and [cowkit_posix](#cowkit_posix) |
 | Rewrite a Motif program with a native Win32 or Qt interface | [cowkit_motif](#cowkit_motif) |
 | Move a Win32 program to Linux without Wine, by recompiling it | [cowkit_winapi (YOURS)](#cowkit_winapi-yours) |
 | Move a Qt Widgets program to Android | [cowkit_originals/android](#android) |
@@ -83,7 +83,9 @@ What Motif, Xt and Xlib have, in the namespace `cowkit::motif`. It has two halve
 
 XEphem's Win32 version uses the second half.
 
-### cowkit_x11
+### cowkit_x11 (MINE)
+
+**MINE Is Not an Emulator**: Motif Integration & Native Execution.
 **libX11 with no X server.** Recompile a Motif / Xt / Xlib program without changing its source, link it with this, and it is an ordinary desktop program. Windows, drawing, input and the clipboard go to the system it runs on, and drawing follows the X server's pixel rules.
 
 - Two window backends: `QT` (Qt 6) and `WIN32` (Windows only, can do entirely without Qt).
@@ -133,7 +135,7 @@ Two platform layers: `xcb` (Linux, no Qt: windows through xcb, text through Free
 In your program's CMake:
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.03/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.06/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -161,7 +163,7 @@ A graphics layer that puts a 32-bit picture from memory on a window, **with no Q
 - With Direct3D 11 you can hand it triangles, which the graphics card draws with MSAA.
 - `win32rhi/qt/` is an optional adapter for Qt 5 and Qt 6 programs.
 
-It can be used alone: `add_subdirectory(cowkit_0.39.03/win32rhi)`, then link `CowKit::Win32RHI`.
+It can be used alone: `add_subdirectory(cowkit_0.39.06/win32rhi)`, then link `CowKit::Win32RHI`.
 
 ## Using it
 
@@ -169,7 +171,7 @@ Put the whole folder in your project and switch on the layers you want in CMake 
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # for cowkit_juce_qt
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # for cowkit_originals
-add_subdirectory(third_party/cowkit_0.39.03)
+add_subdirectory(third_party/cowkit_0.39.06)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```
@@ -210,7 +212,7 @@ What each version was and was not tested for is in [TESTS.md](TESTS.md). Changes
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Three things in it have their own terms: X.Org's table of colour names; the glyphs of X's misc-fixed fonts (public domain); and, in `cowkit_x11/fonts`, B&H's LucidaTypewriter and Adobe's Helvetica, Times and Symbol bitmap fonts, see the NOTICE.txt there. `cowkit_x11/core/mi` comes from the X.Org server, see its NOTICE.txt. RtAudio and RtMidi in `third_party/` keep their own licences.
+MIT, see [LICENSE](LICENSE). A few parts keep their own terms; they are listed in [NOTICE](NOTICE). Three things in it have their own terms: X.Org's table of colour names; the glyphs of X's misc-fixed fonts (public domain); and, in `cowkit_x11/fonts`, B&H's LucidaTypewriter and Adobe's Helvetica, Times and Symbol bitmap fonts, see the NOTICE.txt there. `cowkit_x11/core/mi` comes from the X.Org server, see its NOTICE.txt. RtAudio and RtMidi in `third_party/` keep their own licences.
 
 Code derived from Qt's source can only be LGPL / GPL. It is not here but in a separate package, **not_cowkit**.
 

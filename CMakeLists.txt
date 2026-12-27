@@ -14,7 +14,7 @@
 # "To John Ioannidis, your code fire burns forever in this repository."
 
 cmake_minimum_required(VERSION 3.21)
-project(cowkit VERSION 0.39.03 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
+project(cowkit VERSION 0.39.06 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
 
 # [patched] CowKit 0.37.40.00, requested by Forrest Cowcat (2026-12-23 16:25, the Nestopia line's fix as the rule): no file in this
 # folder may have the name of a standard C++ header, in any case.  A program has this folder on its include path;
@@ -1027,6 +1027,11 @@ if(COWKIT_BUILD_TESTS AND (NOT COWKIT_SOUND OR COWKIT_JUCE OR COWKIT_QT OR COWKI
     target_link_libraries(cowkit_posix_tests PRIVATE cowkit_posix ${_ckQt}::Test)
     cowkit_warnings(cowkit_posix_tests)
     add_test(NAME cowkit_posix_tests COMMAND cowkit_posix_tests)
+    # [patched] CowKit 0.39.05, requested by Forrest Cowcat: the prelude's headers are ASCII (MSVC's C4819 on a Chinese Windows)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME cowkit_posix_prelude_ascii COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/prelude_ascii_check.py)
+    endif()
     if(UNIX AND NOT ANDROID)   # 0.37.41.00: <sys/timeb.h> for Android's C library, on a system that can run it
       add_executable(cowkit_bionic_timeb_test cowkit_posix/tests/bionic_timeb_test.c)
       target_include_directories(cowkit_bionic_timeb_test BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/cowkit_posix/bionic/include)

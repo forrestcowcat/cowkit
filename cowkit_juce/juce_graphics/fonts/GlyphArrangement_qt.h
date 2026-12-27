@@ -47,7 +47,8 @@ namespace cowkit::juce {
   // AlignTop / AlignBottom / AlignVCenter, as JUCE's left / right / horizontallyCentred /
   // horizontallyJustified, top / bottom / verticallyCentred.
 
-  // Font::withPointHeight: the font with an em size of point_height logical pixels.
+  // Font::withPointHeight: the font with an em size of point_height logical pixels (0.39.04: at least 0.51, the
+  // smallest Qt does not round to 0 pixels, which no font has letters for).
   QFont withPointHeight(QFont font, float point_height);
   // Font::withHeight: the font with ascent + descent = height.
   QFont withHeight(const QFont& font, float height);

@@ -70,6 +70,16 @@ class GlyphArrangementTest : public QObject {
       QVERIFY(qAbs(cowkit::juce::getHeight(cowkit::juce::withHeight(testFont(20.0f), 30.0f)) - 30.0f) < 0.05f);
     }
 
+    void smallestSizeIsOnePixel() {
+      // 0.39.04: never 0 pixels (Qt with FreeType: every font of the system opened, one after another)
+      for (float height : { 0.0f, -3.0f, 0.01f, 0.3f }) {
+        QFont font = cowkit::juce::withPointHeight(testFont(16.0f), height);
+        QVERIFY(qRound(cowkit::juce::getPointHeight(font)) == 1);
+        QVERIFY(QFontInfo(font).pixelSize() >= 1);
+      }
+      QCOMPARE(cowkit::juce::getPointHeight(cowkit::juce::withPointHeight(testFont(16.0f), 0.75f)), 0.75f);
+    }
+
     void lineOfText() {
       QFont font = testFont(16.0f);
       cowkit::juce::GlyphArrangement arrangement;

@@ -27,7 +27,7 @@
 #include <strings.h>   /* strcasecmp, strncasecmp (posix_compat) */
 #include <sys/types.h>
 #include <sys/stat.h>
-/* [patched] CowKit 0.37.37.00, requested by Forrest Cowcat (2026-12-22 20:51 "你知道我说的 要补的是 mingw支持吧"): MinGW-w64
+/* [patched] CowKit 0.37.37.00, requested by Forrest Cowcat (2026-12-22 20:51, support for MinGW): MinGW-w64
    (x64 and i686; gcc's win32 and posix thread models).  MinGW-w64 has most of POSIX's names in its own headers, so
    with it this file and the headers beside it add only what it lacks:
      - a header MinGW-w64 has too (unistd.h, dirent.h, pthread.h, strings.h, libgen.h, sys/types.h, sys/time.h,

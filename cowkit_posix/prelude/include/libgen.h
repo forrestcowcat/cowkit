@@ -5,7 +5,7 @@
  */
 #ifndef COWKIT_POSIX_LIBGEN_H
 #define COWKIT_POSIX_LIBGEN_H
-/* [patched] CowKit 0.37.37.00, requested by Forrest Cowcat (2026-12-22 20:51 "你知道我说的 要补的是 mingw支持吧"): MinGW-w64.
+/* [patched] CowKit 0.37.37.00, requested by Forrest Cowcat (2026-12-22 20:51, support for MinGW): MinGW-w64.
    MinGW-w64 has <libgen.h>: its own header first, then only what it lacks. */
 /* [patched] CowKit 0.37.39.00 (found by the XEphem line's 0.37.35.01: "the X builds' -D__MINGW32__ under MSVC"):
    MinGW-w64 is asked for as __MINGW32__ together with __GNUC__.  libX11's and Motif's files are compiled by MSVC

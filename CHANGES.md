@@ -1,5 +1,32 @@
 # CowKit 改动记录
 
+## 0.39.06（2026-12-27）：LICENSE 只留 MIT，第三方说明搬到 NOTICE
+
+Requested by Forrest Cowcat（2026-12-27 14:06；Muse 在 GitHub 上看到的）。代码跟 0.39.05 一样。
+
+- GitHub 把猫包的许可显示成 Other：它拿整个 LICENSE 跟 MIT 模板比，后面附的第三方说明让它认不出来。
+- **LICENSE** 只留 MIT 全文，一字没改。**新的 NOTICE**：原来那段说明，一条不少；补上 README 里有、那段里漏了的三条（cowkit_x11/fonts 里 B&H 和 Adobe 的点阵字体，cowkit_x11/core/mi，third_party 里的 RtAudio 和 RtMidi）。
+- README 两份的许可一节指向 NOTICE。
+
+## 0.39.05（2026-12-27）：中文 Windows 上编 Motif 的 15 条 C4819；README 写上 MINE
+
+Requested by Forrest Cowcat（2026-12-27 13:21，Consed 29.4.0.107 的 Motif 报告）。底是 Vital 出的 0.39.04，整个收进主线。
+
+- **cowkit_posix/prelude/include**：10 个头文件的注释里有一句中文，改成英文。libX11、Motif 的 C 文件编译时不带 -utf-8，代码页 936 的 MSVC 照 GBK 读，报 C4819（15 条，都在 sys/types.h；另外 9 个是同一句话）。只动注释。
+- **新的 tools/prelude_ascii_check.py**，也进 ctest（cowkit_posix_prelude_ascii）：这些头文件里再有非 ASCII 的字就 FAIL。
+- **cowkit_x11 的 "HDR Unavailable" 提示**（Forrest 13:35）：窗口的性能显示放在程序留的两行里时（CowkitX11GraphicsSpot，Consed 的 Aligned Reads），标题用第一行的颜色，跟 read 名字同一个黄；别的窗口还是原来的 0xffd678。gfxhudtest 多两项。
+- **README 两份**：cowkit_x11 那节写上 MINE（MINE Is Not an Emulator；Motif Integration & Native Execution）。
+
+## 0.39.04（2026-12-27）：字号的下限；日志能关、能放进中文文件夹（Vital 这边出的号）
+
+Requested by Forrest Cowcat（2026-12-27 01:15 "猫包本包需要优化的尽管 出新版猫包"）。底是 0.39.03，换进 Vital 1.0.6.93。
+
+- **cowkit_juce，withPointHeight**：字号最小 0.51 像素（以前 0.01）。小于 0.5 的 Qt 四舍五入成 0 像素，FreeType 没有这么大的字，Qt 就把系统里的字体挨个打开找：还没排过版的控件里放一行字，整个程序停 2 秒（这台 Linux 上 540 个字体；Vital 第一次往振荡器里拖音频）。JUCE 自己的下限是 0.1，那么小的字本来就看不见。
+- **cowkit_originals，appLog_qt**：
+  - Windows 上日志文件的路径照 UTF-16 开（`_wfopen_s`）。以前走 std::fopen 和系统的 8 位代码页：英文 Windows 上程序放在中文名字的文件夹里，日志建不出来。
+  - 新的 `closeAppLog_qt()`：关掉日志文件，Qt 的消息还给原来接的人；关了可以再开。
+- **测试**：AppLogTest 以前在 Windows 上每跑一次留一个临时文件夹（"QTemporaryDir: Unable to remove…"，日志文件还开着），现在关了再删，删不掉算 FAIL；日志放在中文名字的文件夹里。GlyphArrangementTest 多一项（字号 0、负数、0.01、0.3 都不能是 0 像素）。
+
 ## 0.39.03（2026-12-25）：不带 Qt 的 Linux 程序的打包脚本
 
 Requested by Forrest Cowcat（2026-12-25 23:06 "现在 是不可以 deploy一下了"）。

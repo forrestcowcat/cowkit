@@ -19,12 +19,13 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 // app_log_test.cpp -- CowKit 0.16.6: setUpAppLog_qt (Qt's messages in a log file, the first line
-// saying which program; given a path, on every system).  Last of the test classes: once set up,
-// the message handler stays.
+// saying which program; given a path, on every system).  0.39.04: closed again (closeAppLog_qt), and in
+// a folder with a Chinese name.
 
 #include <cowkit_originals/app/appLog_qt.h>
 #include <cowkit_originals/settings/UiSettings_qt.h>
 
+#include <QDir>
 #include <QFile>
 #include <QObject>
 #include <QSettings>
@@ -49,7 +50,8 @@ private slots:
       cowkit::originals::setUpAppLog_qt();   // no path, not Windows: nothing (a terminal shows them)
 #endif
       QTemporaryDir dir;
-      const QString soPath = dir.filePath( QStringLiteral( "test.log" ) );
+      QVERIFY( QDir( dir.path() ).mkdir( QStringLiteral( "\u732b\u5305" ) ) );   // ("cat bag")
+      const QString soPath = dir.filePath( QStringLiteral( "\u732b\u5305/test.log" ) );
 #ifndef _WIN32
       QVERIFY( !QFile::exists( soPath ) );
 #endif
@@ -67,7 +69,22 @@ private slots:
       QVERIFY( lines[ 1 ].endsWith( "[WARNING] a warning for the log" ) );
       QVERIFY( lines[ 2 ].endsWith( "[CRITICAL] a critical one" ) );
       QVERIFY( !QFile::exists( dir.filePath( QStringLiteral( "other.log" ) ) ) );
-      qInstallMessageHandler( nullptr );   // QTest's again for what follows
+      file.close();
+
+      // 0.39.04: closed: no more lines, and the file can go (Windows deletes no open file: the test left its
+      // folder behind on every run)
+      const qint64 nSize = file.size();
+      cowkit::originals::closeAppLog_qt();   // (QTest has the messages again)
+      QTest::ignoreMessage( QtWarningMsg, "after the end" );
+      qWarning( "after the end" );
+      QCOMPARE( file.size(), nSize );
+      cowkit::originals::closeAppLog_qt();   // again: nothing
+      const QString soSecond = dir.filePath( QStringLiteral( "second.log" ) );
+      cowkit::originals::setUpAppLog_qt( soSecond );   // it can be set up again
+      cowkit::originals::closeAppLog_qt();
+      QVERIFY( QFile( soSecond ).size() > 0 );
+      QVERIFY2( dir.remove(), qPrintable( dir.errorString() ) );
+      QVERIFY( !QFile::exists( soPath ) );
    }
 };
 
