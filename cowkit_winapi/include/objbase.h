@@ -58,3 +58,11 @@ HRESULT CLSIDFromString(LPCOLESTR, CLSID *);
 int StringFromGUID2(REFGUID, LPOLESTR, int);
 LPVOID CoTaskMemAlloc(SIZE_T);
 void CoTaskMemFree(LPVOID);
+// ---- CowKit 0.39.10: IID_PPV_ARGS.  An interface of ours says its number with Y_IID
+template <class T> struct YoursIid;
+#define Y_IID(T) template <> struct YoursIid<T> { static const IID &id() { return IID_##T; } };
+template <class T> const IID &yoursIid(T **) { return YoursIid<T>::id(); }
+#define IID_PPV_ARGS(p) yoursIid(p), reinterpret_cast<void **>(p)
+#ifndef COINIT_DISABLE_OLE1DDE
+#define COINIT_DISABLE_OLE1DDE 4
+#endif

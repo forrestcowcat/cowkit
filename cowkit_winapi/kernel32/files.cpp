@@ -537,3 +537,15 @@ BOOL RemoveDirectoryW(LPCWSTR name) {
     error = reason();
     return FALSE;
 }
+// ---- CowKit 0.39.10: the terminal's three
+HANDLE GetStdHandle(DWORD which) {
+    const int fd = which == STD_INPUT_HANDLE ? 0 : which == STD_OUTPUT_HANDLE ? 1 : which == STD_ERROR_HANDLE ? 2 : -1;
+    if (fd < 0) {
+        error = ERROR_INVALID_HANDLE;
+        return INVALID_HANDLE_VALUE;
+    }
+    std::lock_guard<std::mutex> hold(gate);
+    auto h = HANDLE(uintptr_t(0x10 + 4 * fd));
+    files.emplace(h, fd);
+    return h;
+}

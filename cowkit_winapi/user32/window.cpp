@@ -21,7 +21,7 @@ namespace yours {
 std::map<HWND, Ref> live;
 std::vector<HWND> roots;
 HWND focused{}, captured{}, active{};
-DWORD error{};
+thread_local DWORD error{};
 struct Class {
     ATOM atom;
     WNDPROC proc;

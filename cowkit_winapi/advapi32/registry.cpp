@@ -301,3 +301,27 @@ LONG RegEnumKeyExW(HKEY k, DWORD i, LPWSTR name, LPDWORD room, LPDWORD, LPWSTR, 
         }
     return ERROR_NO_MORE_ITEMS;
 }
+// ---- CowKit 0.39.10: in one call
+LONG RegGetValueW(HKEY k, LPCWSTR sub, LPCWSTR name, DWORD which, LPDWORD type, LPVOID to, LPDWORD size) {
+    WITH_REGISTRY
+    auto x = find(r, k, sub);
+    if (!x)
+        return ERROR_FILE_NOT_FOUND;
+    auto v = x->values.find(small(name ? name : L""));
+    if (v == x->values.end())
+        return ERROR_FILE_NOT_FOUND;
+    static const std::pair<DWORD, DWORD> kinds[]{{REG_SZ, RRF_RT_REG_SZ}, {REG_BINARY, RRF_RT_REG_BINARY}, {REG_DWORD, RRF_RT_REG_DWORD}};
+    if (const auto asked = which & RRF_RT_ANY; asked != RRF_RT_ANY)
+        if (std::none_of(std::begin(kinds), std::end(kinds), [&](auto &t) { return t.first == v->second.type && (asked & t.second); }))
+            return ERROR_UNSUPPORTED_TYPE;
+    return give(v->second, type, static_cast<LPBYTE>(to), size);
+}
+LONG RegSetKeyValueW(HKEY k, LPCWSTR sub, LPCWSTR name, DWORD type, LPCVOID data, DWORD size) {
+    HKEY at{};
+    auto e = RegCreateKeyExW(k, sub, 0, nullptr, 0, KEY_WRITE, nullptr, &at, nullptr);
+    if (e != ERROR_SUCCESS)
+        return e;
+    e = RegSetValueExW(at, name, 0, type, static_cast<const BYTE *>(data), size);
+    RegCloseKey(at);
+    return e;
+}

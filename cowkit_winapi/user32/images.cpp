@@ -319,6 +319,24 @@ int ImageList_AddMasked(HIMAGELIST h, HBITMAP b, COLORREF hole) {
     return addStrip(h, b, [&](COLORREF c, int, int) { return c == (hole & 0xffffff); });
 }
 int ImageList_Add(HIMAGELIST h, HBITMAP b, HBITMAP mask) {
+    // A 32-bit picture that says how much of each pixel is seen (0.39.12)
+    DIBSECTION s{};
+    if (auto l = listOf(h); l && !mask && GetObjectW(b, sizeof s, &s) == sizeof s && s.dsBm.bmBits && s.dsBm.bmHeight >= l->h) {
+        auto px = static_cast<const uint32_t *>(s.dsBm.bmBits);
+        const size_t all = size_t(s.dsBm.bmWidth) * size_t(s.dsBm.bmHeight);
+        if (std::any_of(px, px + all, [](uint32_t c) { return c >> 24; })) {
+            const int first = int(l->pictures.size());
+            for (int n = 0; n < s.dsBm.bmWidth / l->w; ++n) {
+                std::vector<uint32_t> to(size_t(l->w) * size_t(l->h));
+                for (int y = 0; y < l->h; ++y)
+                    for (int x = 0; x < l->w; ++x)
+                        to[size_t(y) * size_t(l->w) + size_t(x)] =
+                            px[size_t(s.dsBmih.biHeight > 0 ? s.dsBm.bmHeight - 1 - y : y) * size_t(s.dsBm.bmWidth) + size_t(n * l->w + x)];
+                l->pictures.push_back(std::move(to));
+            }
+            return s.dsBm.bmWidth >= l->w ? first : -1;
+        }
+    }
     if (!mask)
         return addStrip(h, b, [](COLORREF, int, int) { return false; });
     auto d = CreateCompatibleDC(nullptr);

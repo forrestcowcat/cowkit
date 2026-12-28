@@ -34,6 +34,9 @@ using SOCKET = int;
 #define SD_SEND SHUT_WR
 #define SD_BOTH SHUT_RDWR
 #define closesocket ::close
+#ifndef FIONREAD   // <sys/ioctl.h>'s; that header has names of terminals in it
+#define FIONREAD 0x541B
+#endif
 int ioctlsocket(int, long, unsigned long *); // its header has names of terminals in it, NCC ...
 #define WSAEWOULDBLOCK EWOULDBLOCK
 #define WSAEINPROGRESS EINPROGRESS
@@ -59,3 +62,23 @@ int WSACleanup();
 int WSAGetLastError();
 void WSASetLastError(int);
 int WSAAsyncSelect(SOCKET, HWND, UINT, long);
+// ---- CowKit 0.39.10
+#define FD_READ_BIT 0
+#define FD_WRITE_BIT 1
+#define FD_OOB_BIT 2
+#define FD_ACCEPT_BIT 3
+#define FD_CONNECT_BIT 4
+#define FD_CLOSE_BIT 5
+#define FD_MAX_EVENTS 10
+using WSAEVENT = HANDLE;
+#define WSA_INVALID_EVENT ((WSAEVENT) nullptr)
+struct WSANETWORKEVENTS {
+    long lNetworkEvents;
+    int iErrorCode[FD_MAX_EVENTS];
+};
+WSAEVENT WSACreateEvent();
+BOOL WSACloseEvent(WSAEVENT);
+BOOL WSASetEvent(WSAEVENT);
+BOOL WSAResetEvent(WSAEVENT);
+int WSAEventSelect(SOCKET, WSAEVENT, long);
+int WSAEnumNetworkEvents(SOCKET, WSAEVENT, WSANETWORKEVENTS *);

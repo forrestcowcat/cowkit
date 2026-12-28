@@ -17,3 +17,5 @@
  */
 #pragma once
 #include "windows.h"
+// CowKit 0.39.10: YOURS draws its controls itself
+HRESULT SetWindowTheme(HWND, LPCWSTR, LPCWSTR); // user32/scroll.cpp: DarkMode_...: dark scroll bars (0.39.12)

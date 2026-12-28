@@ -172,7 +172,16 @@ static RECT barItem(HWND h,const Menu &p,int k) { // client coordinates, the bar
         x+=w;
     }
     const int top=(to-row-1)*menuHeight;
-    return {at,top,at+(k<int(p.rows.size()) ? width(h,p.rows[k]) : 0),top+menuHeight};
+    int shift=0;
+    if (row==0) // MF_RIGHTJUSTIFY: from that one on they stand at the right (0.39.12)
+        for (int i=0;i<=k && i<int(p.rows.size());++i)
+            if (p.rows[i].flags&MF_RIGHTJUSTIFY) {
+                int all=0;
+                for (auto &r:p.rows) all+=width(h,r);
+                shift=std::max(0,int(get(h)->area.right-get(h)->area.left)-all);
+                break;
+            }
+    return {at+shift,top,at+shift+(k<int(p.rows.size()) ? width(h,p.rows[k]) : 0),top+menuHeight};
 }
 static int barTall(HWND h) {
     auto w=get(h);

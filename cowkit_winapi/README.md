@@ -1,7 +1,7 @@
-# YOURS · 把一个 Windows 程序的源码编到 Linux 上（CowKit 0.39.06）
+# YOURS · 把一个 Windows 程序的源码编到 Linux 上（CowKit 0.39.12）
 
     set(YOURS_PLATFORM xcb CACHE STRING "")                  # 不走 Qt；qt 也行
-    include(third_party/cowkit_0.39.06/cowkit_winapi/cowkit_winapi.cmake)
+    include(third_party/cowkit_0.39.12/cowkit_winapi/cowkit_winapi.cmake)
     add_executable(app ...)
     target_compile_definitions(app PRIVATE UNICODE _UNICODE)
     target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)   # WinMain 或 wWinMain

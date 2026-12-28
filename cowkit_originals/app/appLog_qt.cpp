@@ -22,6 +22,9 @@
 // its names taken out: consed.log -> <log prefix>.log, "Consed (<version>, Windows)" -> the
 // product name and version of UiSettings; a path can be given (the tests, other systems).
 
+#ifdef _WIN32
+#include <share.h>
+#endif
 #include <cowkit_originals/app/appLog_qt.h>
 #include <cowkit_originals/settings/UiSettings_qt.h>
 
@@ -82,8 +85,8 @@ void setUpAppLog_qt( const QString& soLogPath )
 #ifdef _WIN32
    // 0.39.04: the path as Windows has it.  std::fopen took it in the system's 8-bit code page, so a program in a
    // folder named in letters that page lacks (Chinese on an English Windows) got no log
-   if ( _wfopen_s( &s_pLogFile_qt, reinterpret_cast<const wchar_t*>( soPath.utf16() ), L"w" ) != 0 )
-      s_pLogFile_qt = nullptr;
+   // 0.39.09 (Ardour's line, 1.00.02): _wfsopen, for _wfopen_s keeps others from reading the log while the program runs
+   s_pLogFile_qt = _wfsopen( reinterpret_cast<const wchar_t*>( soPath.utf16() ), L"w", _SH_DENYNO );
 #else
    s_pLogFile_qt = std::fopen( QFile::encodeName( soPath ).constData(), "w" );
 #endif

@@ -17,16 +17,33 @@
  */
 // The EDIT control (W6, CowKit 0.38.04).  One string with \r\n between the paragraphs, as Windows gives it out, and a
 // table of the lines shown.  A change lays out only its own paragraph and the ones beside it: XEphem's lists and logs are long.
+// Input methods (WM_IME_..., Chinese and Japanese typing): NOT PORTED YET, here and in xcb/.
 #include "controls.h"
 #include <climits>
 #include <cwctype>
+#include <iterator>
+#include <map>
+#include <richedit.h>
+#include <utility>
 namespace yours {
 struct Line {
     int start, len; // without the \r\n
     bool soft;      // broken here only because the window is narrow
     int width;      // -1: not measured yet
 };
+// RICHEDIT50W (CowKit 0.39.10): the same control, with colours for parts of the text, and one letter for a line's end, as
+// Windows' own counts them.  Fonts for parts, pictures, RTF: NOT PORTED YET.
+struct Look {
+    COLORREF ink, back;
+    bool plain; // no background of its own
+};
 struct EditState {
+    bool rich{};
+    std::wstring end{L"\r\n"}; // of a paragraph
+    std::map<int, Look> looks;   // from here on, to the next one
+    Look usual{GetSysColor(COLOR_WINDOWTEXT), 0, true};
+    COLORREF paper{GetSysColor(COLOR_WINDOW)};
+    DWORD events{}; // EM_SETEVENTMASK
     std::wstring text;
     std::vector<Line> lines{{0, 0, false, 0}};
     int anchor{}, caret{}, top{}, left{}, want{-1};
@@ -39,6 +56,67 @@ struct EditState {
 };
 namespace {
 constexpr UINT_PTR blink = 0xe017;
+// A rich edit control tells its parent only what the parent has asked for
+void say(HWND h, int code) {
+    auto w = get(h);
+    if (w && w->control && w->control->edit && w->control->edit->rich) {
+        const auto on = w->control->edit->events;
+        if ((code == EN_CHANGE && !(on & ENM_CHANGE)) || (code == EN_UPDATE && !(on & ENM_UPDATE)) ||
+            ((code == EN_VSCROLL || code == EN_HSCROLL) && !(on & ENM_SCROLL)))
+            return;
+    }
+    notify(h, code);
+}
+// What comes in, with the control's own line ends
+std::wstring taken(const EditState &e, const wchar_t *s) {
+    std::wstring t = s ? s : L"";
+    if (!e.rich || t.find(L'\n') == t.npos)
+        return t;
+    std::wstring o;
+    o.reserve(t.size());
+    for (size_t i = 0; i < t.size(); ++i)
+        if (t[i] == L'\n') {
+            if (!i || t[i - 1] != L'\r')
+                o += L'\r';
+        } else
+            o += t[i];
+    return o;
+}
+std::wstring given(const EditState &e, const std::wstring &t) { // and what goes out
+    if (!e.rich)
+        return t;
+    std::wstring o;
+    o.reserve(t.size() + 16);
+    for (auto c : t) {
+        o += c;
+        if (c == L'\r')
+            o += L'\n';
+    }
+    return o;
+}
+void cutLooks(EditState &e, int at) { // a boundary there
+    auto i = e.looks.upper_bound(at);
+    const auto look = i == e.looks.begin() ? e.usual : std::prev(i)->second;
+    e.looks.emplace(at, look);
+}
+Look lookAt(const EditState &e, int at, int &until) {
+    auto i = e.looks.upper_bound(at);
+    until = i == e.looks.end() ? INT_MAX : i->first;
+    return i == e.looks.begin() ? e.usual : std::prev(i)->second;
+}
+// The text from a to b has become n letters long
+void moveLooks(EditState &e, int a, int b, int n) {
+    if (e.looks.empty())
+        return;
+    cutLooks(e, b);
+    std::map<int, Look> out;
+    for (auto &l : e.looks)
+        if (l.first >= b)
+            out[l.first - b + a + n] = l.second;
+        else if (l.first <= a)
+            out[l.first] = l.second;
+    e.looks.swap(out);
+}
 struct Ruler { // a DC only to measure with
     HDC d;
     HGDIOBJ old{};
@@ -109,7 +187,7 @@ int fitting(HDC d, const EditState &e, int at, int len, int room) {
 }
 // The lines of the paragraph at pos go to out; the next paragraph's start, or -1 after the last
 int paragraph(HDC d, const EditState &e, int pos, int room, bool many, std::vector<Line> &out) {
-    auto found = many ? e.text.find(L"\r\n", size_t(pos)) : e.text.npos;
+    auto found = many ? e.text.find(e.end, size_t(pos)) : e.text.npos;
     int stop = found == e.text.npos ? int(e.text.size()) : int(found);
     for (int s = pos;;) {
         int n = stop - s, fits = room > 0 && n ? fitting(d, e, s, n, room) : n;
@@ -133,7 +211,7 @@ int paragraph(HDC d, const EditState &e, int pos, int room, bool many, std::vect
         if (!more)
             break;
     }
-    return found == e.text.npos ? -1 : stop + 2;
+    return found == e.text.npos ? -1 : stop + int(e.end.size());
 }
 int roomToWrap(const Ref &w, const EditState &e) {
     if (!wraps(w))
@@ -165,6 +243,7 @@ void splice(const Ref &w, EditState &e, int a, int b, const std::wstring &s) {
     int from = e.lines[size_t(first)].start, delta = int(s.size()) - (b - a);
     int until = last < n ? e.lines[size_t(last)].start + delta : INT_MAX;
     e.text.replace(size_t(a), size_t(b - a), s);
+    moveLooks(e, a, b, int(s.size()));
     std::vector<Line> fresh;
     Ruler m(w->control->font);
     for (int pos = from; pos >= 0 && pos < until;)
@@ -286,11 +365,11 @@ void change(const Ref &w, EditState &e, int a, int b, const std::wstring &s, boo
     e.anchor = e.caret = a + int(s.size());
     e.modified = true;
     e.want = -1;
-    notify(h, EN_UPDATE);
+    say(h, EN_UPDATE);
     if (!get(h))
         return;
     reveal(w, e);
-    notify(h, EN_CHANGE);
+    say(h, EN_CHANGE);
 }
 // Typed, pasted or EM_REPLACESEL: what the control's limits leave of it
 void insert(const Ref &w, EditState &e, std::wstring s, bool typing, bool keep) {
@@ -303,7 +382,7 @@ void insert(const Ref &w, EditState &e, std::wstring s, bool typing, bool keep) 
     size_t rest = e.text.size() - size_t(b - a), space = e.limit > rest ? e.limit - rest : 0;
     if (s.size() > space) {
         s.resize(space);
-        if (!s.empty() && s.back() == L'\r')
+        if (!e.rich && !s.empty() && s.back() == L'\r')
             s.pop_back();
         full = true;
     }
@@ -321,21 +400,22 @@ void insert(const Ref &w, EditState &e, std::wstring s, bool typing, bool keep) 
         }
     }
     if (full && s.empty() && a == b) {
-        notify(w->id, EN_MAXTEXT);
+        say(w->id, EN_MAXTEXT);
         return;
     }
     change(w, e, a, b, s, typing, keep);
     if (full && get(w->id))
-        notify(w->id, EN_MAXTEXT);
+        say(w->id, EN_MAXTEXT);
 }
 bool copy(const Ref &w, const EditState &e) {
     int a = std::min(e.anchor, e.caret), b = std::max(e.anchor, e.caret);
     if (a == b || e.mask || !OpenClipboard(w->id))
         return false;
-    auto g = GlobalAlloc(GMEM_MOVEABLE, size_t(b - a + 1) * sizeof(wchar_t));
+    const auto out = given(e, e.text.substr(size_t(a), size_t(b - a)));
+    auto g = GlobalAlloc(GMEM_MOVEABLE, (out.size() + 1) * sizeof(wchar_t));
     if (auto p = g ? static_cast<wchar_t *>(GlobalLock(g)) : nullptr) {
-        e.text.copy(p, size_t(b - a), size_t(a));
-        p[b - a] = 0;
+        out.copy(p, out.size());
+        p[out.size()] = 0;
         GlobalUnlock(g);
         EmptyClipboard();
         if (!SetClipboardData(CF_UNICODETEXT, g))
@@ -350,7 +430,7 @@ void paste(const Ref &w, EditState &e) {
         return;
     auto g = HGLOBAL(GetClipboardData(CF_UNICODETEXT));
     if (auto p = g ? static_cast<const wchar_t *>(GlobalLock(g)) : nullptr) {
-        s = p;
+        s = taken(e, p);
         GlobalUnlock(g);
     }
     CloseClipboard();
@@ -372,10 +452,10 @@ bool undo(const Ref &w, EditState &e) {
     return true;
 }
 int before(const Ref &w, const EditState &e, int p) {
-    return p > 1 && multi(w) && !e.text.compare(size_t(p - 2), 2, L"\r\n") ? p - 2 : std::max(0, p - 1);
+    return !e.rich && p > 1 && multi(w) && !e.text.compare(size_t(p - 2), 2, L"\r\n") ? p - 2 : std::max(0, p - 1);
 }
 int behind(const Ref &w, const EditState &e, int p) {
-    return multi(w) && !e.text.compare(size_t(p), 2, L"\r\n") ? p + 2 : std::min(int(e.text.size()), p + 1);
+    return !e.rich && multi(w) && !e.text.compare(size_t(p), 2, L"\r\n") ? p + 2 : std::min(int(e.text.size()), p + 1);
 }
 bool blank(wchar_t c) { return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n'; }
 int word(const EditState &e, int p, bool forward) {
@@ -392,16 +472,21 @@ int word(const EditState &e, int p, bool forward) {
 void paintEdit(const Ref &w, EditState &e, HDC d) {
     auto h = w->id;
     bool grey = fixedText(w) || !IsWindowEnabled(h);
-    auto brush = HBRUSH(SendMessageW(w->parent, grey ? WM_CTLCOLORSTATIC : WM_CTLCOLOREDIT, WPARAM(d), LPARAM(h)));
+    auto own = e.rich ? CreateSolidBrush(e.paper) : nullptr; // a rich one does not ask its parent
+    auto brush = own ? own : HBRUSH(SendMessageW(w->parent, grey ? WM_CTLCOLORSTATIC : WM_CTLCOLOREDIT, WPARAM(d), LPARAM(h)));
     if (!get(h))
         return;
     if (!brush)
         brush = GetSysColorBrush(grey ? COLOR_BTNFACE : COLOR_WINDOW);
     auto all = client(h), r = area(w, e);
     FillRect(d, &all, brush);
+    if (own)
+        DeleteObject(own);
     if (bordered(w))
         outline(d, all, 0x808080);
     SaveDC(d);
+    if (e.rich)
+        SetBkMode(d, TRANSPARENT);
     IntersectClipRect(d, r.left, r.top, r.right, r.bottom);
     auto ink = SetTextColor(d, 0);
     bool mine = GetFocus() == h;
@@ -412,15 +497,11 @@ void paintEdit(const Ref &w, EditState &e, HDC d) {
     for (int i = e.top; i < int(e.lines.size()) && y < r.bottom; ++i, y += e.height) {
         auto &l = e.lines[size_t(i)];
         int x0 = int(r.left) - e.left + shift(d, w, e, l), end = l.start + l.len;
-        auto part = [&](int from, int to, bool chosen) {
-            from = std::max(from, l.start);
-            to = std::min(to, end);
-            if (from >= to)
-                return;
+        auto piece = [&](int from, int to, bool chosen, const Look *look) {
             int x = x0 + advance(d, e, l.start, from - l.start);
-            if (chosen)
-                fill(d, {x, y, x0 + advance(d, e, l.start, to - l.start), y + e.height}, GetSysColor(COLOR_HIGHLIGHT));
-            SetTextColor(d, chosen ? GetSysColor(COLOR_HIGHLIGHTTEXT) : ink);
+            if (chosen || (look && !look->plain))
+                fill(d, {x, y, x0 + advance(d, e, l.start, to - l.start), y + e.height}, chosen ? GetSysColor(COLOR_HIGHLIGHT) : look->back);
+            SetTextColor(d, chosen ? GetSysColor(COLOR_HIGHLIGHTTEXT) : look ? look->ink : ink);
             // Tabs count from the line's start
             if (from > l.start && !e.mask && e.text.find(L'\t', size_t(l.start)) < size_t(to)) {
                 SaveDC(d);
@@ -433,13 +514,26 @@ void paintEdit(const Ref &w, EditState &e, HDC d) {
             runs(d, e, from, to - from,
                  [&](const std::wstring &s, int at) { TextOutW(d, x + at, y, s.c_str(), int(s.size())); });
         };
+        auto part = [&](int from, int to, bool chosen) {
+            from = std::max(from, l.start);
+            to = std::min(to, end);
+            while (from < to) {
+                int until = to;
+                Look look{};
+                if (e.rich && !chosen)
+                    look = lookAt(e, from, until);
+                until = std::min(until, to);
+                piece(from, until, chosen, e.rich ? &look : nullptr);
+                from = until;
+            }
+        };
         part(l.start, a, false);
         part(a, b, true);
         part(std::max(b, l.start), end, false);
     }
     if (mine && e.lit) {
         auto p = place(w, e, e.caret);
-        fill(d, {p.x, p.y, p.x + 1, p.y + e.height}, ink);
+        fill(d, {p.x, p.y, p.x + 1, p.y + e.height}, e.rich ? e.usual.ink : ink);
     }
     RestoreDC(d, -1);
 }
@@ -467,7 +561,7 @@ void vertical(const Ref &w, EditState &e, int top) {
     bars(w, e);
     if (e.top != old) {
         redraw(w->id);
-        notify(w->id, EN_VSCROLL);
+        say(w->id, EN_VSCROLL);
     }
 }
 } // namespace
@@ -497,7 +591,12 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
     };
     if (m == WM_NCCREATE) {
         c.edit = std::make_shared<EditState>();
-        c.edit->text = w->title;
+        if (!lstrcmpiW(w->cls.c_str(), L"RICHEDIT50W") || !lstrcmpiW(w->cls.c_str(), L"RichEdit20W")) {
+            c.edit->rich = true;
+            c.edit->end = L"\r";
+            c.edit->limit = 32767;
+        }
+        c.edit->text = taken(*c.edit, w->title.c_str());
         w->title.clear();
         if (w->style & ES_PASSWORD)
             c.edit->mask = L'*';
@@ -526,8 +625,9 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         redraw(h);
         return 0;
     case WM_SETTEXT: {
-        std::wstring s = b ? LPCWSTR(b) : L"";
+        std::wstring s = taken(e, LPCWSTR(b));
         bool same = s == e.text;
+        e.looks.clear();
         e.text = std::move(s);
         e.anchor = e.caret = e.top = e.left = 0;
         e.want = -1;
@@ -536,21 +636,21 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         if (!same)
             layout(w, e);
         if (!multi(w))
-            notify(h, EN_UPDATE);
+            say(h, EN_UPDATE);
         if (!get(h))
             return TRUE;
         bars(w, e);
         redraw(h);
         if (!multi(w)) // a multi-line control says nothing here
-            notify(h, EN_CHANGE);
+            say(h, EN_CHANGE);
         return TRUE;
     }
     case WM_GETTEXTLENGTH:
-        return size;
+        return size + (e.rich ? LRESULT(std::count(e.text.begin(), e.text.end(), L'\r')) : 0);
     case WM_GETTEXT: {
         if (!b || int(a) <= 0)
             return 0;
-        auto n = e.text.copy(LPWSTR(b), a - 1);
+        auto n = e.rich ? given(e, e.text).copy(LPWSTR(b), a - 1) : e.text.copy(LPWSTR(b), a - 1);
         reinterpret_cast<LPWSTR>(b)[n] = 0;
         return LRESULT(n);
     }
@@ -565,7 +665,7 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         e.lit = true;
         SetTimer(h, blink, 530, nullptr);
         redraw(h);
-        notify(h, EN_SETFOCUS);
+        say(h, EN_SETFOCUS);
         return 0;
     case WM_KILLFOCUS:
         KillTimer(h, blink);
@@ -573,7 +673,7 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         if (GetCapture() == h)
             ReleaseCapture();
         redraw(h);
-        notify(h, EN_KILLFOCUS);
+        say(h, EN_KILLFOCUS);
         return 0;
     case WM_TIMER:
         if (a != blink)
@@ -610,8 +710,115 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
             reveal(w, e);
         return 0;
     }
+    // ---- the rich one's own (an ordinary EDIT knows none of them)
+    case EM_EXGETSEL:
+        if (!e.rich || !b)
+            break;
+        *reinterpret_cast<CHARRANGE *>(b) = {lo, hi};
+        return 0;
+    case EM_EXSETSEL: {
+        if (!e.rich || !b)
+            break;
+        auto r = *reinterpret_cast<const CHARRANGE *>(b);
+        if (r.cpMin < 0) // nothing is selected any more
+            e.anchor = e.caret;
+        else {
+            e.anchor = std::min<int>(r.cpMin, size);
+            e.caret = r.cpMax < 0 ? size : std::min<int>(r.cpMax, size);
+        }
+        e.want = -1;
+        e.undo.typing = false;
+        redraw(h);
+        return std::max(e.anchor, e.caret);
+    }
+    case EM_EXLINEFROMCHAR:
+        if (!e.rich)
+            break;
+        return lineOf(e, int(b) == -1 ? lo : std::clamp(int(b), 0, size));
+    case EM_EXLIMITTEXT:
+        if (!e.rich)
+            break;
+        e.limit = b ? UINT(b) : 65536;
+        return 0;
+    case EM_SETEVENTMASK:
+        if (!e.rich)
+            break;
+        return LRESULT(std::exchange(e.events, DWORD(b)));
+    case EM_GETEVENTMASK:
+        if (!e.rich)
+            break;
+        return e.events;
+    case EM_SETBKGNDCOLOR: {
+        if (!e.rich)
+            break;
+        const auto was = std::exchange(e.paper, a ? GetSysColor(COLOR_WINDOW) : COLORREF(b));
+        redraw(h);
+        return LRESULT(was);
+    }
+    case EM_SETTEXTEX: {
+        if (!e.rich)
+            break;
+        auto how = reinterpret_cast<const SETTEXTEX *>(a);
+        std::wstring s = b && how && how->codepage != 1200 ? wideName(LPCSTR(b)) : std::wstring(b ? LPCWSTR(b) : L"");
+        if (how && (how->flags & ST_SELECTION))
+            insert(w, e, taken(e, s.c_str()), false, how->flags & ST_KEEPUNDO);
+        else
+            editProc(h, WM_SETTEXT, 0, LPARAM(s.c_str()), c, nullptr);
+        return 1;
+    }
+    case EM_SETCHARFORMAT: {
+        if (!e.rich || !b)
+            break;
+        auto f = reinterpret_cast<const CHARFORMATW *>(b);
+        if (f->cbSize != sizeof(CHARFORMATW) && f->cbSize != sizeof(CHARFORMAT2W))
+            return 0;
+        auto more = f->cbSize == sizeof(CHARFORMAT2W) ? reinterpret_cast<const CHARFORMAT2W *>(b) : nullptr;
+        auto dress = [&](Look &l) {
+            if (f->dwMask & CFM_COLOR)
+                l.ink = f->dwEffects & CFE_AUTOCOLOR ? GetSysColor(COLOR_WINDOWTEXT) : f->crTextColor;
+            if (more && (f->dwMask & CFM_BACKCOLOR)) {
+                l.plain = f->dwEffects & CFE_AUTOBACKCOLOR;
+                l.back = more->crBackColor;
+            }
+        };
+        if (f->dwMask & ~DWORD(CFM_COLOR | CFM_BACKCOLOR))
+            missing("EM_SETCHARFORMAT: more than colours");
+        if (a & SCF_ALL) {
+            dress(e.usual);
+            for (auto &l : e.looks)
+                dress(l.second);
+        } else if (a & SCF_SELECTION) {
+            if (lo != hi) {
+                cutLooks(e, hi);
+                cutLooks(e, lo);
+                for (auto i = e.looks.find(lo); i != e.looks.end() && i->first < hi; ++i)
+                    dress(i->second);
+            }
+        } else
+            dress(e.usual); // SCF_DEFAULT
+        redraw(h);
+        return 1;
+    }
+    case EM_GETCHARFORMAT: {
+        if (!e.rich || !b)
+            break;
+        auto f = reinterpret_cast<CHARFORMATW *>(b);
+        if (f->cbSize != sizeof(CHARFORMATW) && f->cbSize != sizeof(CHARFORMAT2W)) // as EM_SETCHARFORMAT (found by Muse)
+            return 0;
+        int until;
+        auto l = a & SCF_SELECTION ? lookAt(e, lo, until) : e.usual;
+        f->dwMask = CFM_COLOR;
+        f->dwEffects = 0;
+        f->crTextColor = l.ink;
+        if (f->cbSize == sizeof(CHARFORMAT2W)) {
+            f->dwMask |= CFM_BACKCOLOR;
+            f->dwEffects |= l.plain ? DWORD(CFE_AUTOBACKCOLOR) : 0;
+            reinterpret_cast<CHARFORMAT2W *>(b)->crBackColor = l.back;
+        }
+        return LRESULT(f->dwMask);
+    }
     case EM_REPLACESEL:
-        insert(w, e, b ? LPCWSTR(b) : L"", false, a != 0);
+        insert(w, e, taken(e, LPCWSTR(b)), false, a != 0);
         return 0;
     case WM_CLEAR:
         if (lo != hi && open)
@@ -759,7 +966,7 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         e.left = std::clamp(to, 0, std::max(0, widest(w, e) + 2 - room));
         bars(w, e);
         redraw(h);
-        notify(h, EN_HSCROLL);
+        say(h, EN_HSCROLL);
         return 0;
     }
     case WM_MOUSEWHEEL:
@@ -893,7 +1100,7 @@ LRESULT editProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
             return 0;
         case 10: case 13:
             if (multi(w))
-                insert(w, e, L"\r\n", true, true);
+                insert(w, e, e.end, true, true);
             return 0;
         case 9:
             if (multi(w))

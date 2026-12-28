@@ -79,9 +79,19 @@ LRESULT slideProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &control, HDC d) {
             return 0;
         FillRect(d, &r, brush ? brush : GetSysColorBrush(COLOR_BTNFACE));
         const bool on = IsWindowEnabled(h);
+        // The parent may draw its parts (0.39.12)
+        const UINT state = UINT((on ? 0 : CDIS_DISABLED) | (c.drag ? CDIS_SELECTED : 0) | (GetFocus() == h ? CDIS_FOCUS : 0));
+        const auto answer = customDraw(h, d, CDDS_PREPAINT, r, 0, state);
+        if (!get(h) || (answer & CDRF_SKIPDEFAULT))
+            return 0;
+        auto theirs = [&](DWORD_PTR item, RECT q) {
+            return (answer & CDRF_NOTIFYITEMDRAW) && (customDraw(h, d, CDDS_ITEMPREPAINT, q, item, state) & CDRF_SKIPDEFAULT);
+        };
         auto groove = s.box(s.from, thumbWide / 2, s.room + thumbWide / 2, 2);
-        fill(d, groove, 0xffffff);
-        outline(d, groove, 0x808080);
+        if (!theirs(TBCD_CHANNEL, groove)) {
+            fill(d, groove, 0xffffff);
+            outline(d, groove, 0x808080);
+        }
         if (!(w->style & TBS_NOTICKS)) {
             auto tick = [&](int v) {
                 const int x = s.at(c, v), y = s.middle + thumbTall / 2 + 3;
@@ -97,8 +107,10 @@ LRESULT slideProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &control, HDC d) {
         }
         if (!(w->style & TBS_NOTHUMB)) {
             auto t = s.box(s.at(c, c.pos), thumbWide / 2, thumbWide / 2 + 1, thumbTall / 2);
-            fill(d, t, on && c.drag ? 0xe8e8e8 : GetSysColor(COLOR_BTNFACE));
-            bevel(d, t, false);
+            if (!theirs(TBCD_THUMB, t)) {
+                fill(d, t, on && c.drag ? 0xe8e8e8 : GetSysColor(COLOR_BTNFACE));
+                bevel(d, t, false);
+            }
         }
         if (GetFocus() == h)
             DrawFocusRect(d, &r);

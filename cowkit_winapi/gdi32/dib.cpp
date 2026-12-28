@@ -17,9 +17,11 @@
  */
 // Pictures from the program's own memory, and the ...A functions of gdi32 (W8, CowKit 0.38.08).
 #include "../core/drawing.h"
+#include "../include/yours.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 using namespace yours;
 namespace {
 // The part x, y, w, h of a 32-bit DIB; y counts from its first row in memory for a top-down one, from the bottom for the other
@@ -167,4 +169,64 @@ BOOL TextOutA(HDC d, int x, int y, LPCSTR s, int n) {
 BOOL GetTextExtentPoint32A(HDC d, LPCSTR s, int n, SIZE *z) {
     auto w = wide(s, n);
     return GetTextExtentPoint32W(d, w.c_str(), int(w.size()), z);
+}
+// ---- CowKit 0.39.10
+BOOL ExtTextOutA(HDC d, int x, int y, UINT how, LPCRECT r, LPCSTR s, UINT n, const int *step) {
+    auto w = wide(s, int(n));
+    if (step && w.size() != n) {
+        missing("ExtTextOutA: steps for letters of several bytes");
+        step = nullptr;
+    }
+    return ExtTextOutW(d, x, y, how, r, w.c_str(), UINT(w.size()), step);
+}
+DWORD GdiSetBatchLimit(DWORD n) { // everything is drawn at once here
+    static DWORD now = 20;
+    return std::exchange(now, n ? n : 20);
+}
+int EnumFontFamiliesExW(HDC d, LOGFONTW *what, FONTENUMPROCW f, LPARAM p, DWORD) {
+    if (!what || !f)
+        return 0;
+    int last = 1;
+    for (auto &name : platform::families()) {
+        if (what->lfFaceName[0] && lstrcmpiW(what->lfFaceName, name.c_str()))
+            continue;
+        ENUMLOGFONTEXW e{};
+        lstrcpynW(e.elfLogFont.lfFaceName, name.c_str(), LF_FACESIZE);
+        lstrcpynW(e.elfFullName, name.c_str(), LF_FULLFACESIZE);
+        e.elfLogFont.lfCharSet = DEFAULT_CHARSET;
+        e.elfLogFont.lfWeight = FW_NORMAL;
+        TEXTMETRICW t{};
+        if (auto font = CreateFontIndirectW(&e.elfLogFont)) {
+            auto m = CreateCompatibleDC(d);
+            auto old = SelectObject(m, font);
+            GetTextMetricsW(m, &t);
+            SelectObject(m, old);
+            DeleteDC(m);
+            DeleteObject(font);
+        }
+        if (t.tmHeight <= 0) // colour pictures only: it cannot be drawn with here
+            continue;
+        e.elfLogFont.lfHeight = t.tmHeight;
+        e.elfLogFont.lfPitchAndFamily = t.tmPitchAndFamily;
+        if (!(last = f(&e.elfLogFont, &t, TRUETYPE_FONTTYPE, p)))
+            break;
+    }
+    return last;
+}
+// ---- CowKit 0.39.12
+HBITMAP yoursColourEmoji(const wchar_t *s, int size) {
+    std::vector<uint32_t> px;
+    if (!s || !*s || size <= 0 || size > 512 || !platform::colourEmoji(s, size, px))
+        return nullptr;
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = size;
+    bi.bmiHeader.biHeight = -size;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void *to = nullptr;
+    auto b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &to, nullptr, 0);
+    if (b)
+        std::memcpy(to, px.data(), px.size() * 4);
+    return b;
 }

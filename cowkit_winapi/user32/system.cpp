@@ -315,3 +315,22 @@ BOOL DrawEdge(HDC d, LPRECT r, UINT edge, UINT how) {
         *r = in;
     return TRUE;
 }
+// ---- CowKit 0.39.10: what Consed's Win32 interface asks for besides
+BOOL SetRectEmpty(LPRECT r) { return SetRect(r, 0, 0, 0, 0); }
+BOOL UnionRect(LPRECT to, LPCRECT a, LPCRECT b) { // an empty one does not count
+    if (!to || !a || !b)
+        return FALSE;
+    const RECT p = *a, q = *b;
+    *to = empty(p) ? empty(q) ? RECT{} : q
+                   : empty(q) ? p
+                              : RECT{std::min(p.left, q.left), std::min(p.top, q.top), std::max(p.right, q.right), std::max(p.bottom, q.bottom)};
+    return !empty(*to);
+}
+HMONITOR MonitorFromRect(LPCRECT, DWORD) { return HMONITOR(uintptr_t(1)); }
+UINT GetDoubleClickTime() { return 500; }
+HWND GetLastActivePopup(HWND h) { // the one that is active, if h owns it; else h
+    for (auto a = get(active); a; a = get(a->owner))
+        if (a->owner == h)
+            return active;
+    return h;
+}

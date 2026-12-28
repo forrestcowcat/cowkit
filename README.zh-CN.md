@@ -1,4 +1,4 @@
-# CowKit（猫包）0.39.06
+# CowKit（猫包）0.39.12
 
 [English](README.md) · 中文
 
@@ -56,6 +56,9 @@ Forrest Cowcat 自己设计的零件，命名空间 `cowkit::originals`，大多
 | `input/` | 控件不上屏、自己用显卡画界面时，把鼠标键盘交给那些控件；从 Windows 的键盘消息和 raw input 读按键 |
 | `settings/` | 程序的设置存哪里；便携模式 |
 | `app/` | 日志文件、崩溃报告（Windows）、放在用户目录里的程序数据 |
+| `system/` | 文件和路径、环境变量、用户的文件夹、带时区的时间、运行时加载 DLL 或 `.so`，都是 UTF-8，不要 Qt；不让屏幕休眠；给别人的窗口送按键；找界面卡在哪 |
+| `text/` | UTF-8 跟 UTF-16、Latin-1、系统编码互转；Base64、SHA-1、通配符、文件网址（不要 Qt） |
+| `signal/` | 不是 QObject 的类也能用的信号，可以有返回值（一个头文件） |
 | `dialog/` | Windows 自己的选色框；按对话框单位（DLU）排版 |
 | `win32res/` | 读只有资源的 Windows DLL（对话框、菜单、字符串），任何系统都能读，不运行里面的代码 |
 | `process/` | 从 Windows 程序里运行 WSL 的命令；让程序优先用 CPU 的大核 |
@@ -98,6 +101,7 @@ XEphem 的 Win32 版用的就是第二半。
 ### cowkit_posix
 Unix 程序搬到 Windows 时缺的 POSIX。
 - `prelude/`：给 MSVC 和 MinGW-w64 补 `unistd.h`、`dirent.h`、`pthread.h`、`regex.h`、`pwd.h` 等头文件和实现，包括文件、进程、信号、文件锁和线程。
+- `programs/`：给命令行小程序补 `getopt.h`、`sys/resource.h`、`random` 和 `srandom`（链接 `cowkit_posix_programs`）。
 - `msvc/`：较小的一份，只补几个头文件和宏。
 - `stdio/`、`process/`：统一换行、结束一个进程和它所有的子进程。
 - `bionic/`：安卓的 C 库缺的 `<sys/timeb.h>`。
@@ -135,7 +139,7 @@ Unix 程序搬到 Windows 时缺的 POSIX。
 在你的程序的 CMake 里：
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.06/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.12/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -163,7 +167,7 @@ cmake --build build_yours -j4
 - Direct3D 11 上可以交一批三角形，由显卡带 MSAA 画出来。
 - `win32rhi/qt/` 是给 Qt 5 / Qt 6 程序用的可选适配层。
 
-它可以单独用：`add_subdirectory(cowkit_0.39.06/win32rhi)`，链接 `CowKit::Win32RHI`。
+它可以单独用：`add_subdirectory(cowkit_0.39.12/win32rhi)`，链接 `CowKit::Win32RHI`。
 
 ## 怎么用
 
@@ -171,7 +175,7 @@ cmake --build build_yours -j4
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # 要 cowkit_juce_qt 时
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # 要 cowkit_originals 时
-add_subdirectory(third_party/cowkit_0.39.06)
+add_subdirectory(third_party/cowkit_0.39.12)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```

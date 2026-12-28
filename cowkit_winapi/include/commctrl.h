@@ -397,3 +397,37 @@ template <class T> T y_as(HWND h, UINT m, WPARAM a, LPARAM b) { return (T)SendMe
         y_item.cchTextMax = (n); \
         y_send(h, LVM_GETITEMTEXTW, (WPARAM)(int)(i), (LPARAM)&y_item); \
     } while (0)
+// ---- CowKit 0.39.12: the parent draws a button or a slider, a picture beside a button's words
+#define CDDS_POSTPAINT 2
+#define CDDS_PREERASE 3
+#define CDDS_ITEM 0x10000
+#define CDRF_NEWFONT 2
+#define CDRF_NOTIFYPOSTPAINT 16
+#define CDIS_GRAYED 2
+#define CDIS_DISABLED 4
+#define CDIS_CHECKED 8
+#define CDIS_FOCUS 16
+#define CDIS_DEFAULT 32
+#define TBCD_TICS 1
+struct NMCUSTOMDRAW {
+    NMHDR hdr;
+    DWORD dwDrawStage;
+    HDC hdc;
+    RECT rc;
+    DWORD_PTR dwItemSpec;
+    UINT uItemState;
+    LPARAM lItemlParam;
+};
+using LPNMCUSTOMDRAW = NMCUSTOMDRAW *;
+#define BCM_FIRST 0x1600
+#define BCM_GETIDEALSIZE (BCM_FIRST + 1)
+#define BCM_SETIMAGELIST (BCM_FIRST + 2)
+#define BCM_GETIMAGELIST (BCM_FIRST + 3)
+#define BUTTON_IMAGELIST_ALIGN_LEFT 0
+#define BUTTON_IMAGELIST_ALIGN_RIGHT 1
+#define BUTTON_IMAGELIST_ALIGN_CENTER 4
+struct BUTTON_IMAGELIST {
+    HIMAGELIST himl;
+    RECT margin;
+    UINT uAlign;
+};

@@ -336,6 +336,13 @@ extern "C" unsigned int (sleep)(unsigned int seconds)
     return 0;
 }
 
+/* [patched] CowKit 0.39.07, requested by Forrest Cowcat */
+extern "C" int (usleep)(unsigned int microseconds)
+{
+    std::this_thread::sleep_for(std::chrono::microseconds(microseconds));
+    return 0;
+}
+
 #endif   /* not MinGW-w64 */
 
 /* ------------------------------------------------------------ environment */

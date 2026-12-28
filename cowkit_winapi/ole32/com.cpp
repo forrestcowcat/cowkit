@@ -20,10 +20,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <oleauto.h>
+#include <shobjidl.h>
 #include <wincodec.h>
 using namespace yours;
 namespace yours {
 void *imagingFactory(); // windowscodecs/wic.cpp
+void *fileDialog(bool save); // comdlg32/filedialog.cpp
 }
 static thread_local int rooms = 0;
 HRESULT CoInitializeEx(LPVOID, DWORD) { return rooms++ ? HRESULT(1) : S_OK; }
@@ -36,6 +38,12 @@ HRESULT CoCreateInstance(REFCLSID g, IUnknown *, DWORD, REFIID i, LPVOID *out) {
     if (g == CLSID_WICImagingFactory && i == IID_IWICImagingFactory) {
         *out = imagingFactory();
         return S_OK;
+    }
+    if (g == CLSID_FileOpenDialog || g == CLSID_FileSaveDialog) {
+        auto d = static_cast<IUnknown *>(static_cast<IFileOpenDialog *>(fileDialog(g == CLSID_FileSaveDialog)));
+        const auto r = d->QueryInterface(i, out);
+        d->Release();
+        return r;
     }
     missing("CoCreateInstance: a COM class that is not YOURS' own");
     return REGDB_E_CLASSNOTREG;

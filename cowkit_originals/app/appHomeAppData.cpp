@@ -49,8 +49,17 @@ namespace {
 
 std::string envGet( const char* szName )
 {
+#ifdef _MSC_VER
+   char* p = nullptr;
+   size_t n = 0;
+   std::string soValue;
+   if ( _dupenv_s( &p, &n, szName ) == 0 && p ) soValue = p;
+   std::free( p );
+   return soValue;
+#else
    const char* p = std::getenv( szName );
    return p ? std::string( p ) : std::string();
+#endif
 }
 
 void envSet( const char* szName, const std::string& soValue )

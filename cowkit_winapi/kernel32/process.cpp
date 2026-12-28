@@ -20,6 +20,7 @@
 #include <clocale>
 #include <cstdarg>
 #include <cstdlib>
+#include <cstring>
 #include <cwchar>
 #include <cwctype>
 #include <fstream>
@@ -72,12 +73,6 @@ BOOL GetVersionExW(OSVERSIONINFOW *v) { // what programs of its time are glad ab
     v->szCSDVersion[0] = 0;
     return TRUE;
 }
-// By name between programs: NOT PORTED YET, each program is told it is the first
-HANDLE CreateMutexW(SECURITY_ATTRIBUTES *, BOOL owned, LPCWSTR) {
-    error = 0;
-    return CreateEventW(nullptr, FALSE, !owned, nullptr);
-}
-BOOL ReleaseMutex(HANDLE h) { return SetEvent(h); }
 LPWSTR GetCommandLineW() {
     static std::wstring line = [] {
         std::ifstream f("/proc/self/cmdline", std::ios::binary);
@@ -153,6 +148,22 @@ static int print(wchar_t *to, size_t n, const wchar_t *form, va_list v) { // %s 
             continue;
         while (p[1] && !std::iswalpha(wint_t(p[1])) && p[1] != L'%')
             f += *++p;
+        // CowKit 0.39.11.  Windows' long has 32 bits, as LONG and DWORD here: "%ld" of a LONG read 64 of them, and -5 came out
+        // as 4294967291.  "%I64d" is its own way to say 64 bits; the C library here took it for 64 columns
+        if (p[1] == L'l' && p[2] != L'l' && p[2] && std::wcschr(L"diuoxX", p[2]))
+            ++p;
+        else if (!std::wcsncmp(p + 1, L"I64", 3)) {
+            f += L"ll";
+            p += 3;
+        } else if (!std::wcsncmp(p + 1, L"I32", 3))
+            p += 3;
+        else if (p[1] == L'I' && p[2] && std::wcschr(L"diuoxX", p[2])) { // as wide as a pointer
+            f += L'z';
+            ++p;
+        } else if (p[1] == L'l' && p[2] == L'l') {
+            f += L"ll";
+            p += 2;
+        }
         if (p[1] == L's')
             f += L'l';
         else if (p[1] == L'S') // the other kind
@@ -171,6 +182,38 @@ static int print(wchar_t *to, size_t n, const wchar_t *form, va_list v) { // %s 
 int wsprintfW(LPWSTR to, LPCWSTR form, ...) { Y_PRINT(1024) }
 int swprintf(wchar_t *to, const wchar_t *form, ...) { Y_PRINT(size_t(1) << 20) }
 int _snwprintf(wchar_t *to, size_t n, const wchar_t *form, ...) { Y_PRINT(n) }
+int swprintf_s(wchar_t *to, size_t n, const wchar_t *form, ...) { // CowKit 0.39.10
+    va_list v;
+    va_start(v, form);
+    int r = print(to, n, form, v);
+    va_end(v);
+    if (r < 0 && to && n)
+        *to = 0;
+    return r;
+}
+int _dupenv_s(char **out, size_t *size, const char *name) {
+    auto v = name ? std::getenv(name) : nullptr;
+    *out = v ? ::strdup(v) : nullptr;
+    if (size)
+        *size = v ? std::strlen(v) + 1 : 0;
+    return 0;
+}
+int _wdupenv_s(wchar_t **out, size_t *size, const wchar_t *name) {
+    *out = nullptr;
+    if (size)
+        *size = 0;
+    const DWORD n = GetEnvironmentVariableW(name, nullptr, 0);
+    if (!n)
+        return 0;
+    *out = static_cast<wchar_t *>(std::malloc((n + 1) * sizeof(wchar_t)));
+    if (!*out)
+        return 12;
+    GetEnvironmentVariableW(name, *out, n + 1);
+    if (size)
+        *size = std::wcslen(*out) + 1;
+    return 0;
+}
+int _wputenv_s(const wchar_t *name, const wchar_t *value) { return SetEnvironmentVariableW(name, value && *value ? value : nullptr) ? 0 : 22; }
 wchar_t *_itow(int value, wchar_t *to, int base) {
     wchar_t back[40];
     int n = 0, at = 0;

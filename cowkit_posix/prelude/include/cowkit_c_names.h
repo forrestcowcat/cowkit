@@ -273,5 +273,39 @@ static __inline int cowkit_c_wopen(const wchar_t *path, int flags, ...)
 #define close(fd)         _close(fd)
 #endif
 
+/* [patched] CowKit 0.39.07, requested by Forrest Cowcat (CS50's programs): COWKIT_C_NAMES_PROGRAM, for a program's own C
+   files: scanf / fscanf (the UCRT's own __stdio_common_vfscanf, as its inlines) and strdup.  Not for every library:
+   some define a strdup of their own. */
+#ifdef COWKIT_C_NAMES_PROGRAM
+static __inline int cowkit_c_fscanf(FILE *stream, const char *format, ...)
+{
+    int r;
+    va_list ap;
+    va_start(ap, format);
+    r = __stdio_common_vfscanf(_CRT_INTERNAL_LOCAL_SCANF_OPTIONS, stream, format, NULL, ap);
+    va_end(ap);
+    return r;
+}
+#undef fscanf
+#define fscanf(...) cowkit_c_fscanf(__VA_ARGS__)
+#undef scanf
+#define scanf(...)  cowkit_c_fscanf(stdin, __VA_ARGS__)
+#undef strdup
+#define strdup _strdup
+#endif
+
 #endif /* _MSC_VER */
+
+/* [patched] CowKit 0.39.08, requested by Forrest Cowcat (CS50's inheritance): POSIX has these two in <stdlib.h>; neither
+   MSVC nor MinGW-w64 has them.  Code: cowkit_posix/programs/src/random_compat.c (cowkit_posix_programs). */
+#ifdef COWKIT_C_NAMES_PROGRAM
+#ifdef __cplusplus
+extern "C" {
+#endif
+long random(void);
+void srandom(unsigned int seed);
+#ifdef __cplusplus
+}
+#endif
+#endif
 #endif /* COWKIT_C_NAMES_H */

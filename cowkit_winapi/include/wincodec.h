@@ -16,7 +16,8 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 #pragma once
-// Windows Imaging Component, the part that writes pictures (CowKit 0.38.09): PNG and JPEG, one 24-bit frame.  Reading and
+// Windows Imaging Component, the part that writes pictures (CowKit 0.38.09): PNG and JPEG, one 24-bit frame,
+// from rows of pixels or (0.39.10) from a bitmap.  Reading and
 // the other formats: NOT PORTED YET.
 #include "objbase.h"
 DEFINE_GUID(CLSID_WICImagingFactory, 0xcacaf262, 0x9370, 0x4615, 0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a);
@@ -27,6 +28,16 @@ DEFINE_GUID(GUID_WICPixelFormat24bppBGR, 0x6fddc324, 0x4e03, 0x4bfe, 0xb1, 0x85,
 using WICPixelFormatGUID = GUID;
 enum WICBitmapEncoderCacheOption { WICBitmapEncoderCacheInMemory, WICBitmapEncoderCacheTempFile, WICBitmapEncoderNoCache };
 struct IPropertyBag2;
+// CowKit 0.39.10
+enum WICBitmapAlphaChannelOption { WICBitmapUseAlpha, WICBitmapUsePremultipliedAlpha, WICBitmapIgnoreAlpha };
+struct WICRect {
+    INT X, Y, Width, Height;
+};
+struct IWICBitmapSource : IUnknown {
+    virtual HRESULT GetSize(UINT *, UINT *) = 0;
+};
+struct IWICBitmap : IWICBitmapSource {};
+struct IWICPalette;
 struct IWICStream : IUnknown {
     virtual HRESULT InitializeFromFilename(LPCWSTR, DWORD) = 0;
 };
@@ -36,6 +47,7 @@ struct IWICBitmapFrameEncode : IUnknown {
     virtual HRESULT SetPixelFormat(WICPixelFormatGUID *) = 0;
     virtual HRESULT WritePixels(UINT rows, UINT stride, UINT bytes, BYTE *) = 0;
     virtual HRESULT Commit() = 0;
+    virtual HRESULT WriteSource(IWICBitmapSource *, WICRect *) = 0;
 };
 struct IWICBitmapEncoder : IUnknown {
     virtual HRESULT Initialize(IWICStream *, WICBitmapEncoderCacheOption) = 0;
@@ -45,4 +57,6 @@ struct IWICBitmapEncoder : IUnknown {
 struct IWICImagingFactory : IUnknown {
     virtual HRESULT CreateStream(IWICStream **) = 0;
     virtual HRESULT CreateEncoder(REFGUID, const GUID *, IWICBitmapEncoder **) = 0;
+    virtual HRESULT CreateBitmapFromHBITMAP(HBITMAP, HPALETTE, WICBitmapAlphaChannelOption, IWICBitmap **) = 0;
 };
+Y_IID(IWICImagingFactory)

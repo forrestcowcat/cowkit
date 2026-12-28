@@ -65,6 +65,8 @@ bool draw(const Draw &, Command &);
 bool metrics(const LOGFONTW &, const std::wstring &, SIZE *, TEXTMETRICW *);
 HANDLE font(const void *, DWORD, DWORD *);
 bool removeFont(HANDLE);
+bool colourEmoji(const std::wstring &, int size, std::vector<uint32_t> &argb); // 0.39.12
+std::vector<std::wstring> families(); // the fonts there are, by name (CowKit 0.39.10)
 void present(HWND);
 void boot();
 void shutdown();

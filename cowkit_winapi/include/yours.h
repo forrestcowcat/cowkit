@@ -18,9 +18,13 @@
 // yours.h -- what YOURS says of itself (CowKit 0.38.12, requested by Forrest Cowcat, for a program's HUD).  Not in Windows.
 #ifndef YOURS_H
 #define YOURS_H
+#include "windows.h"
 struct YoursReport {
     const char *way;       // how pictures reach the screen: "Vulkan", "OpenGL", "X11 SHM", "X11", "Qt"
     unsigned messageMs;    // the longest a message waited for the program, of late (qt: NOT PORTED YET, 0)
 };
 YoursReport yoursReport();
+// CowKit 0.39.12: an emoji in its colours, size x size, 32 bits with how much of each pixel is seen in the highest eight
+// (not multiplied in), for an image list.  nullptr: no font here has colours for it.  DeleteObject() it.
+HBITMAP yoursColourEmoji(const wchar_t *emoji, int size);
 #endif

@@ -55,6 +55,7 @@
 #define DispatchMessage DispatchMessageW
 #define DrawText DrawTextW
 #define EnumDisplayDevices EnumDisplayDevicesW
+#define EnumFontFamiliesEx EnumFontFamiliesExW
 #define EnumDisplaySettings EnumDisplaySettingsW
 #define ExtTextOut ExtTextOutW
 #define FindFirstFile FindFirstFileW
@@ -116,8 +117,10 @@
 #define RegDeleteValue RegDeleteValueW
 #define RegEnumKeyEx RegEnumKeyExW
 #define RegEnumValue RegEnumValueW
+#define RegGetValue RegGetValueW
 #define RegOpenKeyEx RegOpenKeyExW
 #define RegQueryValueEx RegQueryValueExW
+#define RegSetKeyValue RegSetKeyValueW
 #define RegSetValueEx RegSetValueExW
 #define RegisterClass RegisterClassW
 #define RegisterClassEx RegisterClassExW
@@ -127,6 +130,7 @@
 #define SendMessage SendMessageW
 #define SetCurrentDirectory SetCurrentDirectoryW
 #define SetDlgItemText SetDlgItemTextW
+#define SetEnvironmentVariable SetEnvironmentVariableW
 #define SetMenuItemInfo SetMenuItemInfoW
 #define SetProp SetPropW
 #define SetWindowLong SetWindowLongW

@@ -17,6 +17,7 @@
  */
 #pragma once
 #include "../core/state.h"
+#include <commctrl.h>
 
 namespace yours {
 enum class Kind { Button, Label, Bar, List, Edit, Combo, Table, Header, Tip, Meter, Status, Slide, Tree, Popup };
@@ -34,6 +35,8 @@ struct Control {
     HFONT font{};
     HBITMAP bitmap{};
     HICON icon{};
+    BUTTON_IMAGELIST pictures{}; // BCM_SETIMAGELIST (0.39.12)
+    bool hot{};                  // the mouse is over a button
     bool grey{}; // BST_INDETERMINATE
     std::function<void(HWND, HDC)> draw; // Kind::Popup
     bool checked{}, pressed{}, armed{}, space{};
@@ -76,6 +79,8 @@ LRESULT treeProc(HWND,UINT,WPARAM,LPARAM,Control&,HDC);
 LRESULT footProc(HWND,UINT,WPARAM,LPARAM,Control&,HDC);
 LRESULT meterProc(HWND,UINT,WPARAM,LPARAM,Control&,HDC);
 HBRUSH listColours(HWND asks, HWND whom, HDC, COLORREF &ink); // WM_CTLCOLORLISTBOX, with Windows' own where nobody says
+// NM_CUSTOMDRAW (CowKit 0.39.12): the parent's answer, CDRF_...
+LRESULT customDraw(HWND, HDC, DWORD stage, RECT, DWORD_PTR item, UINT state);
 void bevel(HDC, RECT, bool);
 void drawIcon(HDC, int x, int y, HICON);
 }

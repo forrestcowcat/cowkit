@@ -61,7 +61,7 @@ using Ref = std::shared_ptr<Window>;
 extern std::map<HWND, Ref> live;
 extern std::vector<HWND> roots;
 extern HWND focused, captured, active;
-extern DWORD error;
+extern thread_local DWORD error; // each thread has its own (CowKit 0.39.11)
 inline Ref get(HWND h) {
     auto i = live.find(h);
     return i == live.end() ? nullptr : i->second;

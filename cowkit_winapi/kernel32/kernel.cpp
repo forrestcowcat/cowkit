@@ -33,6 +33,18 @@ bool known(UINT page) {
     error = ERROR_INVALID_PARAMETER;
     return false;
 }
+// Windows-1252 is Latin-1 but for these (CowKit 0.39.11, found by Copilot).  The five without a letter stay as they are
+constexpr wchar_t western[32]{0x20ac, 0x81,   0x201a, 0x192,  0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160,
+                              0x2039, 0x152,  0x8d,   0x17d,  0x8f,   0x90,   0x2018, 0x2019, 0x201c, 0x201d, 0x2022,
+                              0x2013, 0x2014, 0x2dc,  0x2122, 0x161,  0x203a, 0x153,  0x9d,   0x17e,  0x178};
+int inWestern(uint32_t v) { // the byte for a letter, or -1
+    if (v < 0x80 || (v >= 0xa0 && v < 0x100))
+        return int(v);
+    for (int i = 0; i < 32; ++i)
+        if (uint32_t(western[i]) == v)
+            return 0x80 + i;
+    return -1;
+}
 template<class S, class C> int give(const S &s, C *to, int room) {
     if (!room)
         return int(s.size());
@@ -52,7 +64,7 @@ int MultiByteToWideChar(UINT page, DWORD, LPCSTR s, int n, LPWSTR to, int room) 
     for (size_t i = 0; i < size;) {
         auto b = static_cast<unsigned char>(s[i++]);
         if (b < 0x80 || page == 28591 || page == 1252) {
-            out += wchar_t(b);
+            out += page == 1252 && b >= 0x80 && b < 0xa0 ? western[b - 0x80] : wchar_t(b);
             continue;
         }
         int more = b < 0xc2 ? -1 : b < 0xe0 ? 1 : b < 0xf0 ? 2 : b < 0xf5 ? 3 : -1;
@@ -80,9 +92,10 @@ int WideCharToMultiByte(UINT page, DWORD, LPCWSTR s, int n, LPSTR to, int room, 
     for (size_t i = 0; i < size; ++i) {
         auto v = uint32_t(s[i]);
         if (one) {
-            if (v > 255 && used)
+            const int c = page == 1252 ? inWestern(v) : v < 256 ? int(v) : -1;
+            if (c < 0 && used)
                 *used = TRUE;
-            out += v < 256 ? char(v) : other ? *other : '?';
+            out += c >= 0 ? char(c) : other ? *other : '?';
             continue;
         }
         if (v > 0x10ffff || (v >= 0xd800 && v < 0xe000))
@@ -127,10 +140,11 @@ int lstrcmpiW(LPCWSTR a, LPCWSTR b) { return wordOrder(a ? a : L"", a ? std::wcs
 LPWSTR lstrcpynW(LPWSTR to, LPCWSTR s, int n) {
     if (!to || !s || n <= 0)
         return nullptr;
+    auto at = to;
     while (--n && *s)
-        *to++ = *s++;
-    *to = 0;
-    return to;
+        *at++ = *s++;
+    *at = 0;
+    return to; // its beginning (0.39.11; before: the end.  Found by Copilot)
 }
 int MulDiv(int a, int b, int c) {
     if (!c)

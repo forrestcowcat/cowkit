@@ -1,5 +1,84 @@
 # CowKit 测试清单和记录
 
+## 0.39.12 · 跑 Consed 的 Win32 界面
+
+### 要测的
+1. YOURS 全部测试，xcb 和 Qt；more_test 多了自绘、笔、一位位图、拷图出界。
+2. more_test 在 Wine 上，对 Windows 的答案。
+3. Consed 29.4.0.110 的 Win32 界面在 Linux 上：主窗口、Aligned Reads、踪迹、对话框。
+4. XEphem 换上重编，能开。
+5. WSL 里（Forrest 测）；Nestopia 换上这一版（没测）。
+
+### 实际测过的
+1. 过：xcb 23 项（3 项没有显卡跳过），Qt 22 项，0 失败，0 警告；more_test 连跑 60 遍都过。TSan 这版没跑。
+2. 过（Wine 9）。自绘那段只在 YOURS 上跑。
+3. 过，见 Consed 的 README_29.4.0.110.txt。只在 Xvfb 上，用 GDI 画；显卡那条路没测。
+4. 过：XEphem 4.3.0 编成，主窗口正常，别的窗口没看。
+5. 没测。
+
+## 0.39.11 · kernel32 的几处语义
+
+### 要测的
+1. YOURS 全部测试（more_test 多一段），xcb 和 Qt。
+2. more_test 在 Wine 上，对 Windows 的答案。
+3. Nestopia 换上这一版（没测）。
+
+### 实际测过的
+1. 过：xcb 23 项，Qt 22 项，0 失败，0 警告；more_test 连跑 100 遍都过；线程检查器（TSan）跑 more_test、wider_test，没有报告。XEphem 换上重编，主窗口正常。
+2. 过（Wine 9）。
+
+## 0.39.10 · YOURS 补上 Consed 要的
+
+### 要测的
+1. YOURS 全部测试，xcb；more_test 是新的。
+2. more_test 用 MinGW-w64 编，跑在 Wine 上：两边要一样。
+3. YOURS 走 Qt 的那半边照样编、照样过。
+4. XEphem 的 Win32 界面（Linux）换上这一版，照样编、能开。
+5. Nestopia 1.40 换上这一版（没测，下次出 Nestopia 时测）。
+6. WSL 里、真 Windows 上（Forrest 测）。
+
+### 实际测过的
+1. 过：23 项，0 失败，0 警告（Ubuntu 24.04，Xvfb）。
+2. more_test 在 Wine 9 上也过。只有一处不同：等一次超时，Wine 只说一回，YOURS 照文档接着说；测试只要求至少一回。
+3. 过：22 项（Qt 6.4.2，offscreen）；more_test 也在里面。
+4. 过：XEphem 4.3.0（e59ca2d）编成，主窗口正常。别的窗口没重看。
+5. 没测。
+6. 等 Forrest 测。
+
+## 0.39.09 · 收进 Ardour 的 1.00.04
+
+### 要测的
+1. cowkit_originals 的全部测试（多了 system、text、signal 三组），Linux。
+2. 不带 Qt 的几个文件用 MinGW-w64 编，在 Wine 里跑一遍。
+3. Consed 29.4.0.109 换进这一版，四种界面照常（Forrest 用 MSVC 编）。
+4. Ardour 换回主线这一版，照常（Forrest 测）。
+
+### 实际测过的
+1. 过：cowkit_originals_tests 15 组，0 失败，2 项只在 Windows、1 项只在 xcb 才跑的跳过；0 警告（Ubuntu 24.04，Qt 6.4.2）。cowkit_posix、cowkit_motif、打包脚本的测试也过。cowkit_juce_qt 在这个 Qt 上没编（ZipFile_qt 要 Qt 6.6 起才有的 readSymLink），这回没动它的代码。
+2. 过：10 个文件 -Wall -Wextra 0 警告；中文文件夹和文件名、环境变量、文件网址、SHA-1、数字，9 项全过。
+3. 等 Forrest 测。
+4. 等 Forrest 测。
+
+## 0.39.08 · random 和 srandom
+
+### 要测的
+1. 同一个种子两遍一样；数在 0 到 2147483647 之间；对 3 取余三样差不多多。
+2. cs50-msvc 1.0.3 用 MSVC 编、跑（Forrest 测）。
+
+### 实际测过的
+1. 过（MinGW-w64，Wine；cs50-msvc 的 tests/random.c）。
+2. 等 Forrest 测。
+
+## 0.39.07 · cowkit_posix/programs
+
+### 要测的
+1. getopt 跟 glibc 的逐次对比（cowkit_posix/tests/getopt_against_glibc.c）。
+2. cs50-msvc 用 MSVC 编、跑（test_cs50.cmd，Forrest 测）。
+
+### 实际测过的
+1. 过：30 万组随机参数，842008 次调用，返回值、optind、optarg、optopt 全一样。
+2. MinGW-w64 编出来在 Wine 里跑 cs50-msvc 的 8 项：全过，0 警告。MSVC 的分支用 clang-cl 配 Wine 的头文件查过 C 文件：没有错，没有警告。真 MSVC（19.52，Forrest 的机器，2026-12-27）：9 项全过，0 警告。
+
 ## 0.39.06 · LICENSE 和 NOTICE
 
 ### 要测的
@@ -45,6 +124,61 @@
 3. 等 Windows（Forrest）。
 4. Vital 第一次拖音频进振荡器：最长的一次停顿 2500 → 198 ms。
 没测：cowkit_motif、cowkit_posix、cowkit_x11、cowkit_win32、cowkit_winapi 没重编（没改）；Qt 5 没编。
+## 1.00.04 · 文字、编码、时间、加载 DLL
+
+### 要测的
+1. cowkit_originals_tests 全过，里面新的是 SystemPartsTest 的 text、timeAndLibraries。
+2. **Windows（Forrest）**：在 Ardour 199 里编过、0 警告；VST3 参数名里的中文正常；声卡和 MIDI 设备的中文名正常。
+
+### 实际测过的（Linux，Qt 6.4.2，2026-12-27）
+1. cowkit_originals_tests 全过，0 警告。
+2. 跟 glib 逐个比，21 种功能，每种几万到三十万个随机输入（含坏的 UTF-8），两种语言环境、两个时区。不一样的只有三处：坏的 UTF-8 转 Latin-1，glib 有时放乱码进去，这里报错；`file://` 后面跟着不像样的电脑名，glib 报错，这里跳过；切罗基文的大小写折叠按 Unicode 标准，glib 反过来。
+3. Windows 部分：MinGW 只查了语法，0 错误 0 警告。
+
+## 1.00.03 · FilePath 新加的、UserFolders
+
+### 要测的
+1. cowkit_originals_tests 全过，里面新的是 SystemPartsTest 的 statusAndFolders。
+2. **Windows（Forrest）**：在 Ardour 198 里编过、0 警告；设置和最近的工程都还在（文件夹位置没变）；中文路径的工程能存能开。
+
+### 实际测过的（Linux，Qt 6.4.2，2026-12-27）
+1. cowkit_originals_tests 全过，0 警告。
+2. 跟 glib 逐个比：家目录、临时文件夹、数据、设置、文档、共用的，改了环境变量各比一遍；路径的拼接和拆分 11 × 6 种。只有三处不同，都没影响：`/` 拼 `/` glib 给 `//`；临时文件夹末尾的 `/` 去掉；文件夹不算"可执行"。
+3. Windows 部分：MinGW 只查了语法，0 错误 0 警告。
+
+## 1.00.02 · Signal_qt
+
+### 要测的
+1. cowkit_originals_tests 全过，里面新的是 SignalTest。
+2. **Windows（Forrest）**：在 Hush Host 196 里编过、0 警告（C4996 两条没了）；程序日志能写、运行时能打开看。
+
+### 实际测过的（Linux，Qt 6.4.2，2026-12-27）
+1. ctest 5 项全过，0 警告。
+2. Hush Host 196 的界面用上它，29 个测试程序全过。
+3. 改掉那两条警告的代码只在 MSVC 里编，这里没编过。
+
+## 1.00.01 · FilePath、Environment
+
+### 要测的
+1. SystemPartsTest 的 pathParts、filesWithAChineseName、environment。
+2. **Windows（Forrest）**：在 Hush Host 194 里编过、0 警告；工程放在中文文件夹里能存能开。
+
+### 实际测过的（Linux，Qt 6.4.2，2026-12-27）
+1. cowkit_originals_tests 全过，0 警告。
+2. Windows 部分：MinGW 只查了语法，0 错误 0 警告。没在 Windows 上跑过。
+
+## 1.00.00 · cowkit_originals/system
+
+### 要测的
+1. cowkit_originals_tests 全过，里面新的是 SystemPartsTest（offscreen 和真的窗口系统各一遍）。
+2. **Windows（Forrest）**：在 Hush Host 193 里编过、0 警告；控制台中文正常，退出后控制台还是原来的代码页；铅笔光标还是 Windows 的；按着 Shift 弹键盘钢琴；播放时屏幕不休眠。
+3. Linux 桌面（KDE / GNOME）：播放时屏幕不休眠。
+
+### 实际测过的（Linux，Qt 6.4.2，2026-12-27）
+1. 只开 COWKIT_ORIGINALS 单独编：0 警告；cowkit_originals_tests 在 offscreen 和 xcb（Xvfb）上全过。
+2. keepAwakeQt：自己写了一个假的 org.freedesktop.ScreenSaver 服务，开、关、开了马上关，三种都对。真桌面没试。
+3. Windows 部分：MinGW 只查了语法，0 错误 0 警告。没在 Windows 上跑过。
+4. 没测：qt_namespace_check（在这台机器上没有输出结果）、别的层（代码没动）、macOS；deploy_linux_test 25 秒没跑完，停掉了（打包脚本没动）。
 
 ## 0.39.03 · deploy_yours.sh
 

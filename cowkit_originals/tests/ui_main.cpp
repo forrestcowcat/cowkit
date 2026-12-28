@@ -27,6 +27,10 @@
 #include <QSettings>
 #include <QTemporaryDir>
 
+#include <cstdio>
+
+#include "cowkit_originals/system/EndProcess.h"
+
 int runUiSettingsTest( int argc, char** argv );
 int runUiThemeTest( int argc, char** argv );
 int runCowcatBlueTest( int argc, char** argv );
@@ -39,6 +43,8 @@ int runNativeWindowVisibilityTest( int argc, char** argv );   // 0.11.0
 int runUiFontPreferenceTest( int argc, char** argv );   // 0.16.6
 int runAppHomeTest( int argc, char** argv );   // 0.16.6
 int runWslRunnerTest( int argc, char** argv );   // 0.16.8
+int runSignalTest( int argc, char** argv );   // 1.00.02
+int runSystemPartsTest( int argc, char** argv );   // 1.00.00
 int runNestopiaPartsTest( int argc, char** argv );   // 0.37.35.55.03
 int runAppLogTest( int argc, char** argv );   // 0.16.6 (last: it keeps its message handler)
 #ifdef COWKIT_ORIGINALS_WIDGET_TREE_INPUT
@@ -54,6 +60,10 @@ int runWin7Test( int argc, char** argv );   // 0.16.15 (Windows, Qt 5)
 
 int main( int argc, char** argv )
 {
+   if ( argc > 1 && qstrcmp( argv[1], "--end-process-now" ) == 0 ) {   // 1.00.00: system_parts_test starts this program again
+      std::printf( "written before the end" );   // no line end: still in the buffer
+      cowkit::originals::endProcessNow( 7 );
+   }
    if ( !qEnvironmentVariableIsSet( "QT_QPA_PLATFORM" ) ) qputenv( "QT_QPA_PLATFORM", "offscreen" );
    QTemporaryDir dirSettings;
    qputenv( "XDG_CONFIG_HOME", dirSettings.path().toLocal8Bit() );
@@ -86,6 +96,8 @@ int main( int argc, char** argv )
    nFailed += runAppHomeTest( argc, argv ) != 0;
    nFailed += runWslRunnerTest( argc, argv ) != 0;
    // 0.37.35.55.04: after the others (it sets the anti-aliasing, which RhiUiQt keeps from then on)
+   nFailed += runSignalTest( argc, argv ) != 0;
+   nFailed += runSystemPartsTest( argc, argv ) != 0;
    nFailed += runNestopiaPartsTest( argc, argv ) != 0;
    nFailed += runAppLogTest( argc, argv ) != 0;
    return nFailed;

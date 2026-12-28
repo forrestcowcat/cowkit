@@ -1371,5 +1371,80 @@ struct BITMAPFILEHEADER {
 };
 #pragma pack(pop)
 BOOL GetTextExtentExPointW(HDC, LPCWSTR, int, int, int *, int *, SIZE *);
+// ---- CowKit 0.39.10, for Consed's Win32 interface
+#define MAXIMUM_WAIT_OBJECTS 64
+#define ERROR_NOT_OWNER 288   // 0.39.11
+using PVOID = void *;
+using BOOLEAN = BYTE;
+using HWINEVENTHOOK = struct HWINEVENTHOOK__ *;
+using HPALETTE = struct HPALETTE__ *;
+#define FIXED_PITCH 1
+#define VARIABLE_PITCH 2
+#define GDI_ERROR 0xffffffffu
+#define LF_FULLFACESIZE 64
+#define TRUETYPE_FONTTYPE 4
+#define WM_KEYFIRST 0x100
+#define WM_KEYLAST 0x109
+#define QS_KEY 1
+#define QS_MOUSEMOVE 2
+#define QS_MOUSEBUTTON 4
+#define QS_POSTMESSAGE 8
+#define QS_TIMER 16
+#define QS_PAINT 32
+#define QS_SENDMESSAGE 64
+#define QS_HOTKEY 128
+#define QS_ALLEVENTS 0xbf
+#define QS_ALLINPUT 0xff
+#define PW_CLIENTONLY 1
+#define PW_RENDERFULLCONTENT 2
+#define ULW_COLORKEY 1
+#define ULW_ALPHA 2
+#define ULW_OPAQUE 4
+#define LWA_COLORKEY 1
+#define LWA_ALPHA 2
+#define AC_SRC_OVER 0
+#define AC_SRC_ALPHA 1
+#define WT_EXECUTEDEFAULT 0
+#define WT_EXECUTEINWAITTHREAD 4
+#define WT_EXECUTEONLYONCE 8
+#define STD_INPUT_HANDLE ((DWORD) -10)
+#define STD_OUTPUT_HANDLE ((DWORD) -11)
+#define STD_ERROR_HANDLE ((DWORD) -12)
+struct BLENDFUNCTION {
+    BYTE BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat;
+};
+struct DIBSECTION {
+    BITMAP dsBm;
+    BITMAPINFOHEADER dsBmih;
+    DWORD dsBitfields[3];
+    HANDLE dshSection;
+    DWORD dsOffset;
+};
+struct ENUMLOGFONTEXW {
+    LOGFONTW elfLogFont;
+    WCHAR elfFullName[LF_FULLFACESIZE], elfStyle[32], elfScript[32];
+};
+using FONTENUMPROCW = int(CALLBACK *)(const LOGFONTW *, const TEXTMETRICW *, DWORD, LPARAM);
+using WAITORTIMERCALLBACK = void(CALLBACK *)(LPVOID, BOOLEAN);
+using WINEVENTPROC = void(CALLBACK *)(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
+BOOL SetRectEmpty(LPRECT);
+BOOL UnionRect(LPRECT, LPCRECT, LPCRECT);
+HMONITOR MonitorFromRect(LPCRECT, DWORD);
+UINT GetDoubleClickTime();
+HWND GetLastActivePopup(HWND);
+BOOL PrintWindow(HWND, HDC, UINT);
+BOOL UpdateLayeredWindow(HWND, HDC, POINT *, SIZE *, HDC, POINT *, COLORREF, BLENDFUNCTION *, DWORD);
+BOOL SetLayeredWindowAttributes(HWND, COLORREF, BYTE, DWORD);
+HWINEVENTHOOK SetWinEventHook(DWORD, DWORD, HMODULE, WINEVENTPROC, DWORD, DWORD, DWORD);
+BOOL UnhookWinEvent(HWINEVENTHOOK);
+DWORD MsgWaitForMultipleObjects(DWORD, const HANDLE *, BOOL, DWORD, DWORD);
+BOOL ExtTextOutA(HDC, int, int, UINT, LPCRECT, LPCSTR, UINT, const int *);
+DWORD GdiSetBatchLimit(DWORD);
+int EnumFontFamiliesExW(HDC, LOGFONTW *, FONTENUMPROCW, LPARAM, DWORD);
+BOOL SetEnvironmentVariableW(LPCWSTR, LPCWSTR);
+BOOL RegisterWaitForSingleObject(HANDLE *, HANDLE, WAITORTIMERCALLBACK, LPVOID, ULONG, ULONG);
+BOOL UnregisterWait(HANDLE);
+BOOL UnregisterWaitEx(HANDLE, HANDLE);
+HANDLE GetStdHandle(DWORD);
 #include "winreg.h"
 #include "generic.h"

@@ -36,4 +36,32 @@ using ::swprintf;
 #define _strnicmp strncasecmp
 #define _wcsicmp wcscasecmp
 #define _wcsnicmp wcsncasecmp
+// ---- CowKit 0.39.10: the ones with a size
+#include <cstdlib>
+#include <cstring>
+int swprintf_s(wchar_t *to, size_t n, const wchar_t *form, ...);
+int _dupenv_s(char **out, size_t *size, const char *name);
+int _wdupenv_s(wchar_t **out, size_t *size, const wchar_t *name);
+int _wputenv_s(const wchar_t *name, const wchar_t *value);
+template <size_t N, class... A> int swprintf_s(wchar_t (&to)[N], const wchar_t *form, A... a) { return swprintf_s(to, N, form, a...); }
+inline int wcscpy_s(wchar_t *to, size_t n, const wchar_t *s) { // too long: nothing, and an error, as Microsoft's
+    if (!to || !n || !s || std::wcslen(s) >= n) {
+        if (to && n)
+            *to = 0;
+        return 34;
+    }
+    std::wcscpy(to, s);
+    return 0;
+}
+template <size_t N> int wcscpy_s(wchar_t (&to)[N], const wchar_t *s) { return wcscpy_s(to, N, s); }
+inline int strcpy_s(char *to, size_t n, const char *s) {
+    if (!to || !n || !s || std::strlen(s) >= n) {
+        if (to && n)
+            *to = 0;
+        return 34;
+    }
+    std::strcpy(to, s);
+    return 0;
+}
+template <size_t N> int strcpy_s(char (&to)[N], const char *s) { return strcpy_s(to, N, s); }
 #endif

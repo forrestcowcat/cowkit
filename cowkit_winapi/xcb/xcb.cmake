@@ -31,7 +31,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(cowkit_winapi PRIVATE Threads::Threads yours_mi CowKit::Win32RHI Freetype::Freetype Fontconfig::Fontconfig
   "${COWKIT_XCB_LIBRARY}")
 if(YOURS_TESTS)
-  foreach(name emptywin msgtrace controls_test scroll_test listbox_test menu_test edit_test common_test system_test wider_test programs_test gditest hellowin)
+  foreach(name emptywin msgtrace controls_test scroll_test listbox_test menu_test edit_test common_test system_test wider_test more_test programs_test gditest hellowin)
     add_executable(${name} "${yroot}/tests/${name}.cpp")
     target_link_libraries(${name} PRIVATE CowKit::WinApi)
     target_compile_options(${name} PRIVATE -Wall -Wextra)

@@ -1,5 +1,76 @@
 # CowKit 改动记录
 
+## 0.39.12（2026-12-27）：YOURS 能跑 Consed 的 Win32 界面了
+
+Requested by Forrest Cowcat（2026-12-27 22:50 "是不 consed 能带上 新猫包 然后做 yours版了?"）。Consed 29.4.0.110 的 Win32 界面在 Linux 上编成、能用，没有 Wine、Qt、Motif。下面是它要的，和跑它时发现的。
+
+- **自绘**：NM_CUSTOMDRAW（按钮、滑块），按钮上的图（BCM_SETIMAGELIST），鼠标停在按钮上的样子。
+- **IFileOpenDialog**（shobjidl.h，comdlg32/filedialog.cpp）：背后还是系统自己的对话框。IFileDialogCustomize 加的话写进标题。
+- **笔**（gdi32/pen.cpp，新文件）：ExtCreatePen 的粗线带线头（平、方、圆）和拐角（尖、斜、圆），虚线点线和自己定长度的虚线；CreatePen 的虚线。粗线当一个形状一次填完，用 XOR 画时拐角不会自己抵消。
+- **一位的位图**：CreateBitmap(w, h, 1, 1, …)，跟彩色互拷时照 Windows 的换色规矩。
+- **深色滚动条**：SetWindowTheme(h, L"DarkMode_Explorer", nullptr)。
+- **MF_RIGHTJUSTIFY**：菜单栏上从它起靠右（菜单栏只有一行时）。
+- **yoursColourEmoji**（yours.h）：按系统的彩色 emoji 字体出一张图。
+- 修：**窗口变小以后重画**，待画的区域还是原来那么大，BitBlt 就整块不画。现在 BeginPaint 裁到窗口大小；BitBlt 超出源图时有多少拷多少，跟 Windows 一样。
+- 修：**FillRect、FrameRect** 以前跟着 SetROP2 走，Windows 不跟。
+- winsock2.h 有 FIONREAD；ImageList_Add 认透明。
+- 还没有的：PNG 做的图标、打印、输入法、拖放，会说 NOT PORTED YET。
+
+## 0.39.11（2026-12-27）：YOURS 的 kernel32，照 Copilot 的审查修
+
+Requested by Forrest Cowcat（2026-12-27 22:24，他把 kernel.cpp 和 process.cpp 给 Copilot 看了）。每条都先跑出来再修。
+
+- **CreateMutexW**：以前拿事件顶替，同一个线程要第二次就永远等下去。现在是真的互斥体：归线程所有，能要好几次，别的线程放不了，线程没放就结束的话下一个收到 WAIT_ABANDONED。同一个程序里认名字；程序之间还是 NOT PORTED YET。
+- **lstrcpynW** 返回开头，以前返回结尾。
+- **代码页 1252**：0x80 到 0x9F 有自己的表（€、弯引号……），两个方向都是。以前当 Latin-1。
+- **宽字符的 printf**（wsprintfW、_snwprintf、swprintf_s……）：修上面时试出来的，审查里没有。`%ld` 印负的 LONG 是错的（-5 成了 4294967291）；`%I64d` 被当成宽 64 列，缓冲区会写穿。
+- **UnregisterWaitEx**（0.39.10 才有的）：给了事件的话，要等正在跑的回调回来才通知，以前立刻就通知；等待用的东西不再靠句柄活着。
+- **GetLastError** 每个线程一份，以前全程序共用一个。审查里没有。
+- **带名字的事件**在同一个程序里是同一个；程序之间还是 NOT PORTED YET。WaitForMultipleObjects 查参数：0 个、超过 64 个、全等时同一个给两次，都像 Windows 那样说不行。
+- 看了没动的：CreateThread 里引用的局部变量，开线程的一方拿着锁等到它写完才走，没有错。
+- **EM_GETCHARFORMAT** 也查 cbSize 了（Muse 看 edit.cpp 时指出）。edit.cpp 开头写明输入法 NOT PORTED YET。
+- 没动的：GetVersionExW 说 Windows 10，SetThreadPriority 总说成功，都是有意的（源码里有写）；wsprintfW、不带长度的 swprintf 不知道缓冲区多大，Windows 自己的也不知道。
+
+## 0.39.10（2026-12-27）：YOURS 补上 Consed 要的，多了 RICHEDIT50W
+
+Requested by Forrest Cowcat（2026-12-27 22:02 "YOURS 缺  你现在就能补了"）。缺什么是编出来的：拿 Consed 29.4.0.109 的 Win32 界面（133 个源文件，一行没改）对着 YOURS 编。补之前 106 个没有错，补之后 110 个，剩下的见下面。
+
+- **RICHEDIT50W**（user32/edit.cpp，头文件 richedit.h）：跟 EDIT 是同一个控件，多了一段一段的字色和底色、整个的底色，换行按一个字算，EN_CHANGE 这些要先用 EM_SETEVENTMASK 要才给。没有的：RTF、图、一段一段换字体。
+- **user32**：UnionRect、SetRectEmpty、MonitorFromRect、GetDoubleClickTime、GetLastActivePopup、MsgWaitForMultipleObjects、PrintWindow；UpdateLayeredWindow 能出画面，透明的地方还是黑的。SetLayeredWindowAttributes、SetWinEventHook 只有名字，会说 NOT PORTED YET。
+- **gdi32**：ExtTextOutA、EnumFontFamiliesExW、GdiSetBatchLimit，GetObjectW 给 DIBSECTION。
+- **kernel32**：SetEnvironmentVariableW、RegisterWaitForSingleObject、UnregisterWait(Ex)、GetStdHandle。
+- **ws2_32**：WSAEventSelect、WSAEnumNetworkEvents 和事件那几个（FD_READ、FD_ACCEPT、FD_CLOSE）。
+- **别的**：RegGetValueW、RegSetKeyValueW；SHGetKnownFolderPath（照桌面的 user-dirs.dirs）；WIC 从 HBITMAP 存图；IID_PPV_ARGS；dwmapi.h（没有 Windows 的合成器，每个函数都这么回答）；msvcrt.h 多了 swprintf_s、wcscpy_s、strcpy_s、_dupenv_s、_wputenv_s。
+- **还差的**（下一步）：NM_CUSTOMDRAW、按钮上的图（BCM_SETIMAGELIST）、IFileOpenDialog。开子进程那一族（CreateProcessW、作业对象）没做：Consed 在 Linux 上用它原版自己的写法。
+- 新测试 tests/more_test.cpp，同一个文件在 Windows 上也能编。
+
+## 0.39.09（2026-12-27）：Ardour 那条线的 1.00.04 收进主线
+
+Requested by Forrest Cowcat（2026-12-27 21:16 "这个合进你这边 但是 版本号还是你这边 自己+1  不跟ardour那边走"）。两边的共同起点是 0.39.03，三方合并。
+
+- **编号**：1.x 是 Ardour 自己那条线的号；主线照走 0.39.xx。1.00.00 到 1.00.04 每版做了什么，原样留在下面。
+- **收进来的**：`cowkit_originals/system`、`cowkit_originals/text`、`cowkit_originals/signal` 三个文件夹和它们的测试；`app/appHomeAppData.cpp` 的 `_dupenv_s`。
+- **两边都改过的只有一处代码**，`app/appLog_qt.cpp`：留下 0.39.04 的写法（日志能关），开文件改用 1.00.02 的 `_wfsopen`，程序运行时别人能打开日志看；MinGW 也走这条。
+- README 两份的 cowkit_originals 表格多三行。
+- 主线 0.39.04 到 0.39.08 的东西都在：NOTICE、cowkit_posix/programs、英文注释、HDR 提示的黄色。
+
+## 0.39.08（2026-12-27）：cowkit_posix/programs 多了 random 和 srandom
+
+Requested by Forrest Cowcat（"看课程之前 先准备好"）。CS50 第 5 周的 inheritance 要用，MSVC 和 MinGW 都没有。
+
+- 新的 cowkit_posix/programs/src/random_compat.c。同一个种子出同一串数，但跟 glibc 的不是同一串。
+- cowkit_c_names.h 声明这两个，只在定义了 `COWKIT_C_NAMES_PROGRAM` 时。
+- 其余代码没动。
+
+## 0.39.07（2026-12-27）：cowkit_posix/programs，命令行小程序要的那几样
+
+Requested by Forrest Cowcat（"msvc 编这个 缺啥 补上 也能收猫包"；用 MSVC 编哈佛 CS50 的课程程序）。不要 Qt。
+
+- 新的 **cowkit_posix/programs**（目标 `cowkit_posix_programs`，谁链接才编）：`getopt.h`（短选项）和 `sys/resource.h`（`getrusage`，RUSAGE_SELF）。单独一个目录：自己带 getopt.h 的程序（Consed 的 samtools）看不见它。
+- prelude 的 unistd.h：MSVC 下多了 `usleep`；定义了 `COWKIT_POSIX_GETOPT` 就带上 getopt.h。
+- cowkit_c_names.h：定义 `COWKIT_C_NAMES_PROGRAM` 时多管 `scanf`、`fscanf`、`strdup`（C4996，是修，不是藏）。不定义就跟以前一样。
+- 其余代码没动。
+
 ## 0.39.06（2026-12-27）：LICENSE 只留 MIT，第三方说明搬到 NOTICE
 
 Requested by Forrest Cowcat（2026-12-27 14:06；Muse 在 GitHub 上看到的）。代码跟 0.39.05 一样。
@@ -26,6 +97,62 @@ Requested by Forrest Cowcat（2026-12-27 01:15 "猫包本包需要优化的尽�
   - Windows 上日志文件的路径照 UTF-16 开（`_wfopen_s`）。以前走 std::fopen 和系统的 8 位代码页：英文 Windows 上程序放在中文名字的文件夹里，日志建不出来。
   - 新的 `closeAppLog_qt()`：关掉日志文件，Qt 的消息还给原来接的人；关了可以再开。
 - **测试**：AppLogTest 以前在 Windows 上每跑一次留一个临时文件夹（"QTemporaryDir: Unable to remove…"，日志文件还开着），现在关了再删，删不掉算 FAIL；日志放在中文名字的文件夹里。GlyphArrangementTest 多一项（字号 0、负数、0.01、0.3 都不能是 0 像素）。
+## 1.00.04（2026-12-27）：文字、编码、时间、加载 DLL
+
+给 Ardour 的引擎换掉 glib 第二批用的，纯 C++17，不要 Qt。
+
+- **新文件夹 `cowkit_originals/text`**
+  - `Utf8`：UTF-8 跟 UTF-16、Latin-1、系统编码互转；检查对不对、数字数、取一段；全 Unicode 的忽略大小写。
+  - `Text`：Base64、SHA-1、`*.so` 这种通配符、`file://` 网址跟路径互转、不分大小写比较、数字永远用小数点。
+- **`system/LocalTime`**：带时区的时间，读写 ISO 8601，精确到微秒。
+- **`system/SharedLibrary`**：程序运行时加载 DLL、.so，中文路径也行。
+- **`system/Environment`** 加了 `userRealName`（登录的人叫什么）。
+- **跟 1.00.03 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/system/Environment.h`、`cowkit_originals/system/Environment.cpp`、`cowkit_originals/tests/system_parts_test.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/text/Utf8.h`、`Utf8.cpp`、`Text.h`、`Text.cpp`，`cowkit_originals/system/LocalTime.h`、`LocalTime.cpp`、`SharedLibrary.h`、`SharedLibrary.cpp`。
+
+## 1.00.03（2026-12-27）：文件的状态、用户的文件夹
+
+给 Ardour 的引擎换掉 glib 用的，纯 C++17，不要 Qt。
+
+- **`system/FilePath` 加了**：`status`（大小、时间、是文件还是文件夹）、`setTimes`、`mayWrite`、`isSame`（两条路径是不是同一个东西）、`openDescriptor`（POSIX 的 open，Windows 上中文路径也行）、`makeFolder`（只建一层）、`makeTemporaryFolder`、`makeTemporaryFile`、`currentFolder`、`setCurrentFolder`、`withoutRoot`，还有 `join` 可以给一串。
+- **新文件 `system/UserFolders`**：用户的家目录、临时文件夹、文档、程序放数据和设置的地方、所有用户共用的、程序自己在哪。位置跟 glib 一样，换掉 glib 的程序还能找到自己原来的文件。
+- **跟 1.00.02 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/system/FilePath.h`、`cowkit_originals/system/FilePath.cpp`、`cowkit_originals/tests/system_parts_test.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/system/UserFolders.h`、`cowkit_originals/system/UserFolders.cpp`。
+
+## 1.00.02（2026-12-27）：信号，接替 sigc++
+
+Requested by Forrest Cowcat（"名字照旧，只把里面换成 Qt 的信号"）。Hush Host 界面里的 sigc++ 换掉时用的。能用 Qt 自己信号的类用 Qt 的；下面这些 Qt 的信号做不到，才用这个。
+
+- **新文件 `cowkit_originals/signal/Signal_qt.h`**（只有头文件）：
+  - `Signal<R (A...)>`：不是 QObject 的类、静态成员、要返回值的，都能用。有返回值时可以选最后一个的（`Last`）、有一个 true 就停（`FirstTrue`）、有一个 false 就停（`FirstFalse`）。
+  - `SignalConnection`：断开、暂停、还连着没有。
+  - `SignalReceiver`：不是 QObject 的接收方继承它；对象没了，连着它的信号自己断。
+- **修两条 MSVC 警告**（C4996，Forrest 编 195 时看到的）：`app/appHomeAppData.cpp` 的 getenv 换成 `_dupenv_s`，`app/appLog_qt.cpp` 的 fopen 换成 `_wfsopen`（日志在程序运行时别人还能打开看；路径里可以有中文）。
+- **跟 1.00.01 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/app/appHomeAppData.cpp`、`cowkit_originals/app/appLog_qt.cpp`、`cowkit_originals/tests/ui_main.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/signal/Signal_qt.h`、`cowkit_originals/tests/signal_test.cpp`。
+
+## 1.00.01（2026-12-27）：文件路径和环境变量，纯 C++17
+
+Requested by Forrest Cowcat（2026-12-26 "能翻qt的 这回全翻qt 不建议翻的 拿纯c++ 实现"）。给 Hush Host 换掉 glibmm 用的，不要 Qt，以后引擎也能用。
+
+- **新文件 `cowkit_originals/system/FilePath`**：路径一律是 UTF-8 的 std::string，Windows 上中文名不会丢。拼路径、取文件夹和文件名、查文件在不在、整个读、整个写（先写在旁边再换过去，中途崩了旧文件还在）、建文件夹、删、改名。
+- **新文件 `cowkit_originals/system/Environment`**：环境变量，也是 UTF-8。Windows 上 getenv 和 Qt 的 qputenv 走系统代码页，中文路径会坏。
+- **跟 1.00.00 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/tests/system_parts_test.cpp`（多三项）、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+
+## 1.00.00（2026-12-27）：Ardour 这条线的第一版；Win32 和 X11 搬出 Ardour 的界面代码
+
+Requested by Forrest Cowcat（2026-12-26 "win32 的部分 拿qt重写"、"彻底摆脱x11是肯定的了"）。
+
+- **编号**（Forrest 定的）：0.x 是主线，**1.x 是 Ardour（Hush Host）这条线**，2.x 是 VCL 那条线，各自长。1.00.00 的底是 **0.39.03**，原来的代码一行没改。
+- **新文件夹 cowkit_originals/system/**，Qt 没有、程序又要用的几样：
+  - `ConsoleUtf8`：程序运行时控制台显示 UTF-8，结束时把原来的代码页还回去。
+  - `EndProcess`：`endProcessNow()`，马上结束进程，不跑各个 DLL 的收尾。
+  - `KeepAwake_qt`：`keepAwakeQt()`，不让屏幕休眠。Windows、macOS 用系统的；Linux 用 D-Bus 问桌面（Qt 自带的 D-Bus 库），X11、Wayland 都行。
+  - `NativeInput_qt`：现在按着哪些鼠标键（`mouseButtonsNowQt`）、按键不加 Shift 的字符（`characterWithoutShiftQt`）、把按键交给别人的窗口（`sendKeyToNativeWindowQt`）、别人窗口的准确大小（`nativeWindowSizeQt`）。
+  - `PenCursor_qt`：Windows 自己的铅笔光标。
+  - `LatencyProbe_qt`：界面卡住时写下卡了多久、卡在哪个函数。从 Hush Host 9.10.0.188 来，日志路径现在可以有中文。
+- **跟 0.39.03 比，改了的文件**：`CMakeLists.txt`（版本号、六个新文件、Linux 上找 Qt D-Bus、macOS 的 IOKit、新测试）、`VERSION.txt`、`cowkit_originals/tests/ui_main.cpp`（多跑一个测试类）、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/system/` 12 个，`cowkit_originals/tests/system_parts_test.cpp`。
 
 ## 0.39.03（2026-12-25）：不带 Qt 的 Linux 程序的打包脚本
 

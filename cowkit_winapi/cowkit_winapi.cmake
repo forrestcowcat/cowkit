@@ -5,11 +5,11 @@ set(ycontrols "${yroot}/user32/controls.cpp" "${yroot}/user32/scroll.cpp" "${yro
   "${yroot}/comctl32/subclass.cpp" "${yroot}/comctl32/listview.cpp" "${yroot}/comctl32/tooltip.cpp"
   "${yroot}/comctl32/progress.cpp" "${yroot}/comctl32/status.cpp" "${yroot}/user32/system.cpp" "${yroot}/kernel32/kernel.cpp"
   "${yroot}/kernel32/objects.cpp" "${yroot}/ws2_32/sockets.cpp" "${yroot}/comdlg32/dialogs.cpp" "${yroot}/shell32/shell.cpp"
-  "${yroot}/gdi32/dib.cpp" "${yroot}/gdi32/path.cpp"
+  "${yroot}/gdi32/dib.cpp" "${yroot}/gdi32/path.cpp" "${yroot}/gdi32/pen.cpp"
   # 0.38.09
   "${yroot}/kernel32/files.cpp" "${yroot}/kernel32/process.cpp" "${yroot}/kernel32/resources.cpp" "${yroot}/user32/template.cpp"
-  "${yroot}/user32/images.cpp" "${yroot}/user32/extra.cpp" "${yroot}/comctl32/trackbar.cpp" "${yroot}/comctl32/treeview.cpp"
-  "${yroot}/comdlg32/colour.cpp" "${yroot}/comdlg32/chooser.cpp" "${yroot}/advapi32/registry.cpp" "${yroot}/shlwapi/strings.cpp" "${yroot}/ole32/com.cpp"
+  "${yroot}/user32/images.cpp" "${yroot}/user32/layered.cpp" "${yroot}/user32/extra.cpp" "${yroot}/comctl32/trackbar.cpp" "${yroot}/comctl32/treeview.cpp"
+  "${yroot}/comdlg32/colour.cpp" "${yroot}/comdlg32/chooser.cpp" "${yroot}/comdlg32/filedialog.cpp" "${yroot}/advapi32/registry.cpp" "${yroot}/shlwapi/strings.cpp" "${yroot}/ole32/com.cpp"
   "${yroot}/winmm/clock.cpp" "${yroot}/winmm/mmio.cpp" "${yroot}/avifil32/avi.cpp" "${yroot}/dinput8/dinput.cpp"
   "${yroot}/windowscodecs/wic.cpp" "${yroot}/windowscodecs/pictures.cpp")
 if(NOT WIN32)
@@ -41,7 +41,7 @@ endif()
 function(yours_test name)
   add_executable(${name} "${yroot}/tests/${name}.cpp")
   if(WIN32)
-    target_link_libraries(${name} PRIVATE user32 gdi32 comctl32 uxtheme)
+    target_link_libraries(${name} PRIVATE user32 gdi32 comctl32 uxtheme ws2_32 ole32 shell32 advapi32 windowscodecs uuid)
     target_compile_definitions(${name} PRIVATE UNICODE _UNICODE NOMINMAX)
   else()
     target_link_libraries(${name} PRIVATE CowKit::WinApi)
@@ -63,6 +63,7 @@ if(YOURS_TESTS AND NOT ANDROID)
   yours_test(common_test)
   yours_test(system_test)
   yours_test(wider_test)
+  yours_test(more_test)   # 0.39.10
   yours_test(programs_test)   # 0.38.09
   if(WIN32)
     enable_language(RC)
@@ -134,7 +135,7 @@ if(YOURS_TESTS AND NOT WIN32)
   if(ANDROID)
     qt_finalize_executable(hellowin)
   else()
-    foreach(name emptywin msgtrace controls_test scroll_test listbox_test menu_test edit_test common_test system_test wider_test programs_test gditest)
+    foreach(name emptywin msgtrace controls_test scroll_test listbox_test menu_test edit_test common_test system_test wider_test more_test programs_test gditest)
       yours_entry(${name} tests/${name})
     endforeach()
     yours_entry(qt_smoke qt/smoke)

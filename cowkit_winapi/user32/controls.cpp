@@ -17,6 +17,7 @@
  */
 #include "controls.h"
 #include <cstdlib>
+#include <utility>
 namespace yours {
 void bevel(HDC d, RECT r, bool down) {
     const COLORREF light = down ? 0x404040 : 0xffffff;
@@ -90,6 +91,19 @@ static void caption(HDC d, RECT r, std::wstring s, UINT flags, bool multiline, b
         r.top+=step;
     }
 }
+LRESULT customDraw(HWND h, HDC d, DWORD stage, RECT r, DWORD_PTR item, UINT state) {
+    auto w = get(h);
+    if (!w || !w->parent || w->dying)
+        return CDRF_DODEFAULT;
+    NMCUSTOMDRAW n{};
+    n.hdr = {h, UINT_PTR(w->cid), NM_CUSTOMDRAW};
+    n.dwDrawStage = stage;
+    n.hdc = d;
+    n.rc = r;
+    n.dwItemSpec = item;
+    n.uItemState = state;
+    return SendMessageW(w->parent, WM_NOTIFY, WPARAM(w->cid), LPARAM(&n));
+}
 static void paintBasic(HWND h, Control &c, HDC d) {
     auto w = get(h);
     RECT r = client(h);
@@ -103,6 +117,15 @@ static void paintBasic(HWND h, Control &c, HDC d) {
                             state,h,d,r,0};
         SendMessageW(w->parent,WM_DRAWITEM,item.CtlID,LPARAM(&item));
         return;
+    }
+    if (!label && type != BS_GROUPBOX) { // the parent may draw it (0.39.12)
+        SaveDC(d);
+        const auto answer = customDraw(h, d, CDDS_PREPAINT, r, 0,
+                                       UINT((IsWindowEnabled(h) ? 0 : CDIS_DISABLED) | (c.hot ? CDIS_HOT : 0) | (c.pressed ? CDIS_SELECTED : 0) |
+                                            (c.checked ? CDIS_CHECKED : 0) | (GetFocus() == h ? CDIS_FOCUS : 0) | (type == BS_DEFPUSHBUTTON ? CDIS_DEFAULT : 0)));
+        RestoreDC(d, -1);
+        if (!get(h) || (answer & CDRF_SKIPDEFAULT))
+            return;
     }
     bool push = !label && (type==BS_PUSHBUTTON || type==BS_DEFPUSHBUTTON);
     auto brush=HBRUSH(SendMessageW(w->parent,push ? WM_CTLCOLORBTN : WM_CTLCOLORSTATIC,WPARAM(d),LPARAM(h)));
@@ -202,6 +225,14 @@ static void paintBasic(HWND h, Control &c, HDC d) {
     UINT align = w->style & BS_CENTER;
     UINT flags = align==BS_LEFT ? DT_LEFT : align==BS_RIGHT ? DT_RIGHT :
                  align==BS_CENTER || !box ? DT_CENTER : DT_LEFT;
+    int pw = 0, ph = 0;
+    if (!box && c.pictures.himl && ImageList_GetIconSize(c.pictures.himl, &pw, &ph)) { // at one side, the words in what is left
+        const auto &m = c.pictures.margin;
+        const bool right = c.pictures.uAlign == BUTTON_IMAGELIST_ALIGN_RIGHT;
+        const int n = ImageList_GetImageCount(c.pictures.himl), way = IsWindowEnabled(h) ? 0 : 3;
+        ImageList_Draw(c.pictures.himl, way < n ? way : 0, d, right ? r.right - 3 - m.right - pw : r.left + 3 + m.left, r.top + (r.bottom - r.top - ph) / 2, ILD_TRANSPARENT);
+        (right ? r.right : r.left) += right ? -(pw + m.left + m.right) : pw + m.left + m.right;
+    }
     caption(d,r,title,DT_VCENTER | flags,w->style & BS_MULTILINE);
 }
 static void click(HWND h, Control &c) {
@@ -287,6 +318,18 @@ static LRESULT basic(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         if (type==BS_DEFPUSHBUTTON) return DLGC_BUTTON | DLGC_DEFPUSHBUTTON;
         return type==BS_PUSHBUTTON ? DLGC_BUTTON | DLGC_UNDEFPUSHBUTTON : DLGC_BUTTON;
     case BM_GETSTATE: return (c.grey ? BST_INDETERMINATE : c.checked) | (c.pressed ? BST_PUSHED : 0) | (GetFocus()==h ? BST_FOCUS : 0);
+    case BCM_SETIMAGELIST:
+        if (!b) return FALSE;
+        c.pictures = *reinterpret_cast<const BUTTON_IMAGELIST *>(b);
+        redraw(h);
+        return TRUE;
+    case BCM_GETIMAGELIST:
+        if (!b) return FALSE;
+        *reinterpret_cast<BUTTON_IMAGELIST *>(b) = c.pictures;
+        return TRUE;
+    case WM_MOUSELEAVE:
+        if (std::exchange(c.hot, false)) redraw(h);
+        return 0;
     case BM_SETSTATE: c.pressed = a != 0; redraw(h); return 0;
     case BM_GETCHECK: return c.grey ? BST_INDETERMINATE : c.checked;
     case BM_SETSTYLE:
@@ -315,6 +358,11 @@ static LRESULT basic(HWND h, UINT m, WPARAM a, LPARAM b, Control &c, HDC d) {
         }
         return 0;
     case WM_MOUSEMOVE:
+        if (!c.hot) {
+            TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
+            c.hot = TrackMouseEvent(&t);
+            redraw(h);
+        }
         if (c.armed) {
             c.pressed = inside(client(h),SHORT(LOWORD(b)),SHORT(HIWORD(b)));
             redraw(h);
@@ -416,6 +464,8 @@ void registerControls() {
     add(L"Button",proc<Kind::Button>,IDC_ARROW);
     add(L"ComboBox",proc<Kind::Combo>,IDC_ARROW);
     add(L"Edit",proc<Kind::Edit>,IDC_IBEAM);
+    add(L"RICHEDIT50W",proc<Kind::Edit>,IDC_IBEAM);   // CowKit 0.39.10
+    add(L"RichEdit20W",proc<Kind::Edit>,IDC_IBEAM);
     add(L"ListBox",proc<Kind::List>,IDC_ARROW);
     add(L"ScrollBar",proc<Kind::Bar>,IDC_ARROW);
     add(L"Static",proc<Kind::Label>,IDC_ARROW);

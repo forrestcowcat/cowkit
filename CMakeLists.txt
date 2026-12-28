@@ -14,7 +14,7 @@
 # "To John Ioannidis, your code fire burns forever in this repository."
 
 cmake_minimum_required(VERSION 3.21)
-project(cowkit VERSION 0.39.06 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
+project(cowkit VERSION 0.39.12 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
 
 # [patched] CowKit 0.37.40.00, requested by Forrest Cowcat (2026-12-23 16:25, the Nestopia line's fix as the rule): no file in this
 # folder may have the name of a standard C++ header, in any case.  A program has this folder on its include path;
@@ -347,6 +347,21 @@ if(COWKIT_ORIGINALS)
     cowkit_originals/midi/DjDeckMidi.cpp             # one deck of a DJ controller (a DDJ-FLX4's numbers): MIDI to actions
     cowkit_originals/rhi/rhiHdrBrightness_qt.cpp     # the picture brightness kept twice, HDR on / HDR off
     cowkit_originals/settings/PortableSettings_qt.cpp   # 0.37.35.55.05, from Nestopia Qt: where a program keeps its settings
+    # 1.00.00, from Hush Host (requested by Forrest Cowcat: Win32 and X11 out of the program's own code)
+    cowkit_originals/system/ConsoleUtf8.cpp          # the console shows UTF-8 while the program runs
+    cowkit_originals/system/EndProcess.cpp           # the program ends at once
+    cowkit_originals/system/KeepAwake_qt.cpp         # the screen does not go to sleep
+    cowkit_originals/system/NativeInput_qt.cpp       # mouse buttons now, a key without Shift, a key for a foreign window
+    cowkit_originals/system/PenCursor_qt.cpp         # Windows' pen cursor
+    cowkit_originals/system/LatencyProbe_qt.cpp      # where the GUI thread stalls, with its stack
+    cowkit_originals/system/FilePath.cpp             # 1.00.01: files and paths as UTF-8 std::string (no Qt)
+    cowkit_originals/system/Environment.cpp          # 1.00.01: environment variables, the same way (no Qt)
+    cowkit_originals/system/UserFolders.cpp          # 1.00.03: home, temporary, documents ... (no Qt)
+    cowkit_originals/system/LocalTime.cpp            # 1.00.04: a moment with its time zone, to and from ISO 8601 (no Qt)
+    cowkit_originals/system/SharedLibrary.cpp        # 1.00.04: a DLL / .so opened while the program runs (no Qt)
+    cowkit_originals/text/Utf8.cpp                   # 1.00.04: UTF-8 <-> UTF-16, Latin-1, the system's encoding; case folding (no Qt)
+    cowkit_originals/text/Text.cpp                   # 1.00.04: Base64, SHA-1, wildcards, file URIs, numbers with a point (no Qt)
+    cowkit_originals/signal/Signal_qt.h              # 1.00.02: a signal where Qt's own cannot be one (header only)
   )
   target_link_libraries(cowkit_originals PUBLIC cowkit_sound)   # 0.38.07: WasapiSink is there now, with its brothers
   # (0.16.15) these three use Qt 6's API (QMouseEvent::position, QNativeInterface ...): with Qt 5
@@ -379,6 +394,16 @@ if(COWKIT_ORIGINALS)
     else()
       message(STATUS "cowkit_originals: no libxcb -- isNativeWindowVisibleQt cannot tell, answers visible")
     endif()
+    # 1.00.00: keepAwakeQt asks the desktop over D-Bus, with Qt's own library
+    find_package(${_ckQt} QUIET COMPONENTS DBus)
+    if(TARGET ${_ckQt}::DBus)
+      target_link_libraries(cowkit_originals PRIVATE ${_ckQt}::DBus)
+      target_compile_definitions(cowkit_originals PRIVATE COWKIT_ORIGINALS_DBUS)
+    else()
+      message(STATUS "cowkit_originals: no Qt D-Bus -- keepAwakeQt does nothing")
+    endif()
+  elseif(APPLE)
+    target_link_libraries(cowkit_originals PRIVATE "-framework IOKit" "-framework CoreFoundation")   # 1.00.00: keepAwakeQt
   endif()
   target_compile_features(cowkit_originals PUBLIC cxx_std_17)
   target_link_libraries(cowkit_originals PUBLIC ${_ckQt}::Core ${_ckQt}::Gui ${_ckQt}::Widgets)
@@ -660,6 +685,20 @@ if(WIN32 AND (COWKIT_POSIX_PRELUDE OR COWKIT_X11))
     target_compile_options(cowkit_posix_prelude PRIVATE /W4 /utf-8)
   else()
     target_compile_options(cowkit_posix_prelude PRIVATE -Wall -Wextra)
+  endif()
+  # 0.39.07 (requested by Forrest Cowcat): getopt.h and sys/resource.h for small command-line programs (CS50's); built
+  # only when something links it, so programs with their own getopt.h never see it.
+  add_library(cowkit_posix_programs STATIC EXCLUDE_FROM_ALL
+    cowkit_posix/programs/src/getopt_compat.c
+    cowkit_posix/programs/src/random_compat.c   # 0.39.08
+    cowkit_posix/programs/src/resource_compat.c)
+  target_include_directories(cowkit_posix_programs BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cowkit_posix/programs/include)
+  target_compile_definitions(cowkit_posix_programs PUBLIC COWKIT_POSIX_GETOPT)
+  target_link_libraries(cowkit_posix_programs PUBLIC cowkit_posix_prelude)
+  if(MSVC)
+    target_compile_options(cowkit_posix_programs PRIVATE /W4 /utf-8)
+  else()
+    target_compile_options(cowkit_posix_programs PRIVATE -Wall -Wextra)
   endif()
   add_library(cowkit_posix_prelude_forced INTERFACE)
   target_link_libraries(cowkit_posix_prelude_forced INTERFACE cowkit_posix_prelude)
@@ -959,6 +998,8 @@ if(COWKIT_BUILD_TESTS AND (NOT COWKIT_SOUND OR COWKIT_JUCE OR COWKIT_QT OR COWKI
       cowkit_originals/tests/app_log_test.cpp              # 0.16.6
       cowkit_originals/tests/wsl_runner_test.cpp           # 0.16.8
       cowkit_originals/tests/nestopia_parts_test.cpp       # 0.37.35.55.03
+      cowkit_originals/tests/system_parts_test.cpp         # 1.00.00
+      cowkit_originals/tests/signal_test.cpp               # 1.00.02
     )
     if(COWKIT_QT_MAJOR EQUAL 6)   # (0.16.15: the Qt 6-only parts' tests)
       target_sources(cowkit_originals_tests PRIVATE

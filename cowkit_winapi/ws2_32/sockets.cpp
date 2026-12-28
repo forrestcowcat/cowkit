@@ -136,3 +136,125 @@ void yours::postSockets() {
             post(w.h, w.m, WPARAM(w.fd), MAKELPARAM(FD_CLOSE, got < 0 ? errno : 0));
     }
 }
+// ---- CowKit 0.39.10: WSAEventSelect.  A thread of its own looks at the socket and sets the program's event
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#include <utility>
+namespace {
+struct Ear {
+    SOCKET fd{};
+    HANDLE event{};
+    long wants{}, seen{}; // seen: since the program last asked
+    int why{};            // FD_CLOSE's error
+    bool listening{}, over{}, closed{}, told{};
+    std::mutex lock;
+    std::condition_variable asked; // the program took what was seen, or wants no more
+};
+std::mutex earsLock;
+std::map<SOCKET, std::shared_ptr<Ear>> ears;
+void listenTo(std::shared_ptr<Ear> e) {
+    std::unique_lock<std::mutex> hold(e->lock);
+    while (!e->over && !e->closed) {
+        hold.unlock();
+        pollfd p{e->fd, POLLIN, 0};
+        const int n = ::poll(&p, 1, 50);
+        long now = 0;
+        int why = 0;
+        bool closed = false;
+        if (n > 0 && (p.revents & POLLNVAL))
+            return; // closed without a word to us
+        if (n > 0 && e->listening)
+            now = FD_ACCEPT;
+        else if (n > 0) {
+            char c;
+            const auto got = ::recv(e->fd, &c, 1, MSG_PEEK | MSG_DONTWAIT);
+            if (got > 0)
+                now = FD_READ;
+            else if (!got || (errno != EAGAIN && errno != EINTR)) {
+                now = FD_CLOSE;
+                why = got < 0 ? errno : 0;
+                closed = true;
+            }
+        }
+        hold.lock();
+        if (e->over || !(now & e->wants))
+            continue;
+        e->seen |= now;
+        e->why = why;
+        e->closed = closed;
+        e->told = true;
+        SetEvent(e->event);
+        // The program has its turn; what it leaves in the socket is told once more, a while after it has asked
+        e->asked.wait(hold, [&] { return e->over || !e->told; });
+        if (!e->over && !closed)
+            e->asked.wait_for(hold, std::chrono::milliseconds(20), [&] { return e->over; });
+    }
+}
+}
+WSAEVENT WSACreateEvent() { return CreateEventW(nullptr, TRUE, FALSE, nullptr); }
+BOOL WSACloseEvent(WSAEVENT h) { return CloseHandle(h); }
+BOOL WSASetEvent(WSAEVENT h) { return SetEvent(h); }
+BOOL WSAResetEvent(WSAEVENT h) { return ResetEvent(h); }
+int WSAEventSelect(SOCKET s, WSAEVENT h, long events) {
+    std::lock_guard<std::mutex> all(earsLock);
+    if (auto i = ears.find(s); i != ears.end()) {
+        {
+            std::lock_guard<std::mutex> hold(i->second->lock);
+            i->second->over = true;
+        }
+        i->second->asked.notify_all();
+        ears.erase(i);
+    }
+    if (!events || !h)
+        return 0;
+    if (events & ~long(FD_READ | FD_ACCEPT | FD_CLOSE))
+        missing("WSAEventSelect: FD_CONNECT, FD_WRITE");
+    const int flags = fcntl(s, F_GETFL);
+    if (flags < 0 || fcntl(s, F_SETFL, flags | O_NONBLOCK) < 0)
+        return SOCKET_ERROR;
+    auto e = std::make_shared<Ear>();
+    e->fd = s;
+    e->event = h;
+    e->wants = events;
+    int on = 0;
+    socklen_t n = sizeof on;
+    getsockopt(s, SOL_SOCKET, SO_ACCEPTCONN, &on, &n);
+    e->listening = on != 0;
+    try {
+        std::thread(listenTo, e).detach();
+    } catch (const std::system_error &) {
+        errno = EAGAIN;
+        return SOCKET_ERROR;
+    }
+    ears[s] = e;
+    return 0;
+}
+int WSAEnumNetworkEvents(SOCKET s, WSAEVENT h, WSANETWORKEVENTS *out) {
+    if (!out)
+        return SOCKET_ERROR;
+    *out = {};
+    std::shared_ptr<Ear> e;
+    {
+        std::lock_guard<std::mutex> all(earsLock);
+        auto i = ears.find(s);
+        if (i != ears.end())
+            e = i->second;
+    }
+    if (h)
+        ResetEvent(h);
+    if (!e)
+        return 0;
+    {
+        std::lock_guard<std::mutex> hold(e->lock);
+        out->lNetworkEvents = std::exchange(e->seen, 0);
+        if (out->lNetworkEvents & FD_CLOSE)
+            out->iErrorCode[FD_CLOSE_BIT] = e->why;
+        e->told = false;
+    }
+    e->asked.notify_all();
+    return 0;
+}

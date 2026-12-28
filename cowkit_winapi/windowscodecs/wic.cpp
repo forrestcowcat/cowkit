@@ -47,6 +47,17 @@ struct Picture { // of the encoder and its frame
     UINT w{}, h{};
     std::vector<BYTE> pixels;
 };
+struct Bits final : Counted<IWICBitmap> { // a copy, 24 bits a pixel, the first row on top
+    UINT w{}, h{};
+    std::vector<BYTE> rgb;
+    HRESULT GetSize(UINT *x, UINT *y) override {
+        if (!x || !y)
+            return E_INVALIDARG;
+        *x = w;
+        *y = h;
+        return S_OK;
+    }
+};
 struct Frame final : Counted<IWICBitmapFrameEncode> {
     std::shared_ptr<Picture> p;
     HRESULT Initialize(IPropertyBag2 *) override { return S_OK; }
@@ -69,6 +80,18 @@ struct Frame final : Counted<IWICBitmapFrameEncode> {
         for (UINT y = 0; y < rows; ++y)
             p->pixels.insert(p->pixels.end(), b + size_t(y) * stride, b + size_t(y) * stride + p->w * 3);
         return S_OK;
+    }
+    HRESULT WriteSource(IWICBitmapSource *s, WICRect *r) override {
+        auto b = static_cast<Bits *>(s); // the only kind there is
+        if (!b)
+            return E_INVALIDARG;
+        if (r) {
+            missing("WIC: WriteSource of a part");
+            return E_INVALIDARG;
+        }
+        if (!p->w)
+            SetSize(b->w, b->h);
+        return b->w == p->w && b->h == p->h ? WritePixels(b->h, b->w * 3, UINT(b->rgb.size()), b->rgb.data()) : E_INVALIDARG;
     }
     HRESULT Commit() override { return !p->pixels.empty() && p->pixels.size() == size_t(p->w) * 3 * p->h ? S_OK : E_FAIL; }
 };
@@ -113,6 +136,29 @@ struct Factory final : Counted<IWICImagingFactory> {
         auto e = new Encoder;
         e->p->jpeg = g == GUID_ContainerFormatJpeg;
         *out = e;
+        return S_OK;
+    }
+    HRESULT CreateBitmapFromHBITMAP(HBITMAP from, HPALETTE, WICBitmapAlphaChannelOption, IWICBitmap **out) override {
+        if (!out)
+            return E_POINTER;
+        *out = nullptr;
+        DIBSECTION d{};
+        if (!GetObjectW(from, sizeof d, &d) || !d.dsBm.bmBits)
+            return E_INVALIDARG;
+        auto b = new Bits;
+        b->w = UINT(d.dsBm.bmWidth);
+        b->h = UINT(d.dsBm.bmHeight);
+        b->rgb.resize(size_t(b->w) * b->h * 3);
+        auto px = static_cast<const uint32_t *>(d.dsBm.bmBits);
+        auto to = b->rgb.data();
+        for (UINT y = 0; y < b->h; ++y) // a bitmap's pixels are kept from the top here, or as the program wants its DIB
+            for (UINT x = 0; x < b->w; ++x) {
+                const auto c = px[size_t(d.dsBmih.biHeight > 0 ? b->h - 1 - y : y) * b->w + x];
+                *to++ = BYTE(c);
+                *to++ = BYTE(c >> 8);
+                *to++ = BYTE(c >> 16);
+            }
+        *out = b;
         return S_OK;
     }
 };

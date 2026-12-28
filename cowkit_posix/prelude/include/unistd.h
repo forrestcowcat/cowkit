@@ -53,6 +53,10 @@ extern "C" {
    The name is in parentheses: X11/Xw32defs.h and Xwindows.h may already have
    made sleep(x) a macro for Sleep(); a name in parentheses is not expanded. */
 unsigned int (sleep)(unsigned int seconds);
+/* [patched] CowKit 0.39.07, requested by Forrest Cowcat (CS50's programs) */
+#ifndef usleep
+int (usleep)(unsigned int microseconds);
+#endif
 uid_t getuid(void);
 uid_t geteuid(void);
 gid_t getgid(void);
@@ -101,4 +105,8 @@ int cowkit_socket_close(int socket);
 #define strdup _strdup
 #endif
 #endif   /* MSVC */
+/* [patched] CowKit 0.39.07: POSIX has getopt here too; cowkit_posix_programs defines this (cowkit_posix/programs) */
+#ifdef COWKIT_POSIX_GETOPT
+#include <getopt.h>
+#endif
 #endif

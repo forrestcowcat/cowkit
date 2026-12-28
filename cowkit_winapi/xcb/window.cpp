@@ -17,6 +17,7 @@
  */
 // X windows and the X server's events.  One X window per top-level HWND; children are drawn and hit inside it,
 // as in the Qt backend.  English keyboard; input methods (Chinese): NOT PORTED YET, put off by Forrest Cowcat.
+// Dead keys and Compose (an accent and then its letter): NOT PORTED YET either.
 #include "platform.h"
 #include "../include/yours.h"
 #include "../../win32rhi/x11/x_picture.h"

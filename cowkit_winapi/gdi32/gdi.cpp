@@ -16,6 +16,7 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 #include "../core/drawing.h"
+#include "pen.h"
 #include <cstring>
 #include <cwchar>
 #include <utility>
@@ -27,6 +28,9 @@ struct Object {
     int stock = -1;
     COLORREF color{};
     int width = 1;
+    Stroke stroke{};      // CowKit 0.39.12: a pen with ends, corners or dashes
+    bool special = false; // ... it has some
+    bool mono = false;    // CowKit 0.39.12: a bitmap of one bit: its pixels are black or white
     LOGFONTW font{};
     Surface bitmap{};
     Clip region{};
@@ -219,8 +223,22 @@ BOOL DeleteDC(HDC h) {
 }
 HBITMAP CreateCompatibleBitmap(HDC h, int w, int y) { return dc(h) ? bitmap(w, y, false) : nullptr; }
 HBITMAP CreateBitmap(int w, int h, UINT planes, UINT bits, const void *data) {
+    if (planes == 1 && bits == 1) { // 0 is black, 1 white; each row begins at a WORD (0.39.12)
+        auto b = bitmap(w, h, false);
+        if (b) {
+            find(b)->mono = true;
+            const auto row = size_t((w + 15) / 16 * 2);
+            auto &px = find(b)->bitmap->pixels;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const bool one = data && (static_cast<const BYTE *>(data)[size_t(y) * row + size_t(x / 8)] >> (7 - x % 8) & 1);
+                    px[size_t(y) * size_t(w) + size_t(x)] = one ? 0xffffffffu : 0xff000000u;
+                }
+        }
+        return b;
+    }
     if (planes != 1 || bits != 32) {
-        missing("CreateBitmap other than 32 bpp");
+        missing("CreateBitmap other than 1 or 32 bpp");
         return nullptr;
     }
     auto b = bitmap(w, h, true);
@@ -249,22 +267,62 @@ HBRUSH CreateSolidBrush(COLORREF col) {
     find(o)->color = col;
     return HBRUSH(o);
 }
+static HPEN penOf(COLORREF col, int width, DWORD cap, DWORD join, std::vector<int> dash, bool special) {
+    auto o = make(Pen);
+    auto p = find(o);
+    p->color = col;
+    p->width = std::max(1, width);
+    p->special = special;
+    p->stroke = {p->width, cap, join, std::move(dash)};
+    return HPEN(o);
+}
+static std::vector<int> dashes(DWORD style, int unit) { // CowKit 0.39.12
+    std::vector<int> d;
+    switch (style) {
+    case PS_DASH: d = {3, 1}; break;
+    case PS_DOT: d = {1, 1}; break;
+    case PS_DASHDOT: d = {3, 1, 1, 1}; break;
+    case PS_DASHDOTDOT: d = {3, 1, 1, 1, 1, 1}; break;
+    default: break;
+    }
+    for (auto &i : d)
+        i *= unit;
+    return d;
+}
 HPEN CreatePen(int style, int width, COLORREF col) {
-    if (style != PS_SOLID || width < 0) {
+    if (style == PS_NULL) {
+        auto p = make(Pen);
+        find(p)->stock = NULL_PEN;
+        return HPEN(p);
+    }
+    if (width < 0 || (style != PS_SOLID && style != PS_INSIDEFRAME && (style < PS_DASH || style > PS_DASHDOTDOT))) {
         missing("pen style");
         return nullptr;
     }
-    auto o = make(Pen);
-    find(o)->color = col;
-    find(o)->width = std::max(1, width);
-    return HPEN(o);
+    // Windows' dashes are for pens of one pixel; a wider one is solid
+    auto dash = width <= 1 ? dashes(DWORD(style), 3) : std::vector<int>{};
+    const bool special = !dash.empty();
+    return penOf(col, width, PS_ENDCAP_ROUND, PS_JOIN_ROUND, std::move(dash), special);
 }
-HPEN ExtCreatePen(DWORD s, DWORD w, const LOGBRUSH *b, DWORD n, const DWORD *) {
-    if (!b || b->lbStyle != BS_SOLID || n || (s & ~(PS_GEOMETRIC | PS_ENDCAP_FLAT))) {
-        missing("ExtCreatePen style");
+HPEN ExtCreatePen(DWORD s, DWORD w, const LOGBRUSH *b, DWORD n, const DWORD *own) {
+    const DWORD style = s & PS_STYLE_MASK, cap = s & PS_ENDCAP_MASK, join = s & PS_JOIN_MASK;
+    if (style == PS_NULL)
+        return CreatePen(PS_NULL, 1, 0);
+    if (!b || b->lbStyle != BS_SOLID || w > 32767 || (style > PS_DASHDOTDOT && style != PS_INSIDEFRAME && style != PS_USERSTYLE) ||
+        (style == PS_USERSTYLE) != (n != 0) || (n && !own) || n > 16) {
+        missing("ExtCreatePen: a pattern, or dashes with no lengths");
         return nullptr;
     }
-    return CreatePen(0, int(w), b->lbColor);
+    const bool geometric = (s & PS_GEOMETRIC) != 0;
+    const int width = geometric ? std::max(1, int(w)) : 1;
+    // a geometric pen's dashes are in units of its width, the program's own lengths as they are; a cosmetic one's in threes
+    auto dash = dashes(style, geometric ? width : 3);
+    for (DWORD i = 0; i < n; ++i)
+        dash.push_back(std::max(1, int(std::min<DWORD>(own[i], 32767)) * (geometric ? 1 : 3)));
+    if (dash.size() & 1)
+        dash.insert(dash.end(), dash.begin(), dash.begin() + std::ptrdiff_t(dash.size()));
+    const bool special = !dash.empty() || width > 1;
+    return penOf(b->lbColor, width, cap, join, std::move(dash), special);
 }
 HGDIOBJ GetStockObject(int n) {
     if (stocks.count(n))
@@ -357,7 +415,22 @@ int GetObjectW(HGDIOBJ o, int n, void *p) {
         return sizeof(BITMAP);
     if (n < int(sizeof(BITMAP)))
         return 0;
-    *static_cast<BITMAP *>(p) = {0, b->w, b->h, b->w * 4, 1, 32, b->pixels.data()};
+    if (n >= int(sizeof(DIBSECTION))) { // CowKit 0.39.10
+        DIBSECTION s{};
+        s.dsBm = {0, b->w, b->h, b->w * 4, 1, 32, b->pixels.data()};
+        s.dsBmih.biSize = sizeof s.dsBmih;
+        s.dsBmih.biWidth = b->w;
+        s.dsBmih.biHeight = b->bottom ? b->h : -b->h;
+        s.dsBmih.biPlanes = 1;
+        s.dsBmih.biBitCount = 32;
+        s.dsBmih.biSizeImage = DWORD(b->w) * DWORD(b->h) * 4;
+        *static_cast<DIBSECTION *>(p) = s;
+        return sizeof s;
+    }
+    if (a->mono)
+        *static_cast<BITMAP *>(p) = {0, b->w, b->h, (b->w + 15) / 16 * 2, 1, 1, nullptr};
+    else
+        *static_cast<BITMAP *>(p) = {0, b->w, b->h, b->w * 4, 1, 32, b->pixels.data()};
     return sizeof(BITMAP);
 }
 int SaveDC(HDC h) {
@@ -410,15 +483,30 @@ BOOL MoveToEx(HDC h, int x, int y, POINT *p) {
     c->at = {x, y};
     return 1;
 }
+// A special pen's line (CowKit 0.39.12): gdi32/pen.cpp
+static bool special(HDC h, const POINT *p, int n) {
+    auto c = dc(h);
+    auto pen = c ? find(c->selected[Pen]) : nullptr;
+    return pen && pen->special && strokeLines(h, pen->stroke, p, n, pen->color);
+}
+bool yours::span(HDC h, RECT r, COLORREF col) {
+    Command c{Op::Fill, r};
+    c.color = col;
+    return run(h, c);
+}
+bool yours::thin(HDC h, RECT r) { return go(h, {Op::Line, r}); }
 BOOL LineTo(HDC h, int x, int y) {
     POINT p{};
     if (!MoveToEx(h, x, y, &p))
         return FALSE;
-    return pathLine(h, p, {x, y}) || go(h, {Op::Line, {p.x, p.y, x, y}});
+    const POINT both[]{p, {x, y}};
+    return pathLine(h, p, {x, y}) || special(h, both, 2) || go(h, {Op::Line, {p.x, p.y, x, y}});
 }
 BOOL Polyline(HDC h, const POINT *p, int n) {
     if (!p || n < 2)
         return 0;
+    if (special(h, p, n))
+        return 1;
     for (int i = 1; i < n; i++)
         if (!go(h, {Op::Line, {p[i - 1].x, p[i - 1].y, p[i].x, p[i].y}}))
             return 0;
@@ -439,17 +527,57 @@ static int fill(HDC h, LPCRECT r, HBRUSH b, Op op) {
     cmd.color = a->stock == DC_BRUSH ? dc(h)->dcBrush : a->color;
     return run(h, cmd);
 }
-int FillRect(HDC h, LPCRECT r, HBRUSH b) { return fill(h, r, b, Op::Fill); }
-int FrameRect(HDC h, LPCRECT r, HBRUSH b) { return fill(h, r, b, Op::Frame); }
+// As on Windows SetROP2 does not count for these two (CowKit 0.39.12; before: it did)
+static int copied(HDC h, LPCRECT r, HBRUSH b, Op op) {
+    auto c = dc(h);
+    if (!c)
+        return 0;
+    const int old = std::exchange(c->d.rop, R2_COPYPEN);
+    const int result = fill(h, r, b, op);
+    c->d.rop = old;
+    return result;
+}
+int FillRect(HDC h, LPCRECT r, HBRUSH b) { return copied(h, r, b, Op::Fill); }
+int FrameRect(HDC h, LPCRECT r, HBRUSH b) { return copied(h, r, b, Op::Frame); }
 BOOL BitBlt(HDC h, int x, int y, int w, int t, HDC src, int u, int v, DWORD rop) {
     if (rop != SRCCOPY) {
         missing("BitBlt ROP");
         return 0;
     }
-    auto c = dc(src);
-    if (!c)
+    auto c = dc(src), to = dc(h);
+    if (!c || !to)
         return 0;
-    return go(h, {Op::Copy, {x, y, x + w, y + t}, u + c->d.origin.x, v + c->d.origin.y, c->d.image});
+    // One bit and many colours (CowKit 0.39.12): into one bit the source's background becomes white and the rest black;
+    // out of it black becomes the target's text colour and white its background
+    auto a = find(c->selected[Image]), b = find(to->selected[Image]);
+    const bool from1 = a && a->mono, to1 = b && b->mono;
+    if (from1 != to1 && w > 0 && t > 0) {
+        auto image = std::make_shared<Bitmap>();
+        if (!image->resize(w, t))
+            return 0;
+        auto rgb = [](COLORREF k) { return 0xff000000u | uint32_t(GetRValue(k)) << 16 | uint32_t(GetGValue(k)) << 8 | GetBValue(k); };
+        const uint32_t black = to1 ? 0xff000000u : rgb(to->d.text), white = to1 ? 0xffffffffu : rgb(to->d.bg);
+        const uint32_t back = to1 ? rgb(c->d.bg) : 0xffffffffu;
+        auto &s = *c->d.image;
+        for (int j = 0; j < t; ++j)
+            for (int i = 0; i < w; ++i) {
+                const int sx = u + c->d.origin.x + i, sy = v + c->d.origin.y + j;
+                const bool in = sx >= 0 && sy >= 0 && sx < s.w && sy < s.h;
+                const auto p = in ? s.pixels[size_t(s.bottom ? s.h - 1 - sy : sy) * size_t(s.w) + size_t(sx)] : 0;
+                image->pixels[size_t(j) * size_t(w) + size_t(i)] = (p | 0xff000000u) == back ? white : black;
+            }
+        return go(h, {Op::Copy, {x, y, x + w, y + t}, 0, 0, image});
+    }
+    // Past the edges of the source: what there is is copied, as Windows does (CowKit 0.39.12; before: nothing at all)
+    int fx = u + c->d.origin.x, fy = v + c->d.origin.y;
+    if (w > 0 && t > 0 && c->d.image) {
+        const int cx = std::max(0, -fx), cy = std::max(0, -fy);
+        w = std::min(w, c->d.image->w - fx) - cx, t = std::min(t, c->d.image->h - fy) - cy;
+        if (w <= 0 || t <= 0)
+            return 1;
+        x += cx, y += cy, fx += cx, fy += cy;
+    }
+    return go(h, {Op::Copy, {x, y, x + w, y + t}, fx, fy, c->d.image});
 }
 BOOL PatBlt(HDC h, int x, int y, int w, int t, DWORD op) {
     auto c = dc(h);

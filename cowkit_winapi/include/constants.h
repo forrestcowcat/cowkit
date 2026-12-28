@@ -383,3 +383,17 @@
 #define OFN_OVERWRITEPROMPT 2
 #define OFN_PATHMUSTEXIST 2048
 #define SIGDN_FILESYSPATH 0x80058000u
+// ---- CowKit 0.39.12: pens
+#ifndef PS_DASH
+#define PS_DASH 1
+#define PS_DOT 2
+#define PS_DASHDOT 3
+#define PS_DASHDOTDOT 4
+#define PS_NULL 5
+#define PS_INSIDEFRAME 6
+#endif
+#ifndef PS_STYLE_MASK
+#define PS_STYLE_MASK 15
+#define PS_ENDCAP_MASK 3840
+#define PS_JOIN_MASK 61440
+#endif

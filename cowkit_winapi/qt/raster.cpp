@@ -89,6 +89,34 @@ HANDLE font(const void *data, DWORD len, DWORD *count) {
     *count = n < 0 ? 0 : DWORD(QFontDatabase::applicationFontFamilies(n).size());
     return HANDLE(intptr_t(n + 1));
 }
+bool colourEmoji(const std::wstring &s, int size, std::vector<uint32_t> &out) { // 0.39.12
+    boot();
+    QImage i(size, size, QImage::Format_ARGB32_Premultiplied);
+    i.fill(Qt::transparent);
+    {
+        QPainter p(&i);
+        QFont f(QStringLiteral("Noto Color Emoji"));
+        f.setPixelSize(std::max(1, size * 3 / 4));
+        p.setFont(f);
+        p.drawText(QRect(0, 0, size, size), Qt::AlignCenter, QString::fromStdWString(s));
+    }
+    const auto a = i.convertToFormat(QImage::Format_ARGB32);
+    out.assign(size_t(size) * size_t(size), 0);
+    bool colours = false;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            const auto c = a.pixel(x, y);
+            out[size_t(y) * size_t(size) + size_t(x)] = c;
+            colours = colours || (qAlpha(c) > 128 && std::abs(qRed(c) - qBlue(c)) > 24);
+        }
+    return colours;
+}
+std::vector<std::wstring> families() {
+    std::vector<std::wstring> v;
+    for (auto &f : QFontDatabase::families())
+        v.push_back(f.toStdWString());
+    return v;
+}
 bool removeFont(HANDLE f) { return f && QFontDatabase::removeApplicationFont(int(intptr_t(f) - 1)); }
 static QRect box(RECT r) { return {r.left, r.top, r.right - r.left, r.bottom - r.top}; }
 bool draw(const Draw &d, Command &cmd) {

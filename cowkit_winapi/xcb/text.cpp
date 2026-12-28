@@ -271,6 +271,82 @@ HANDLE font(const void *data, DWORD len, DWORD *count) {
     faces.clear();
     return HANDLE(next);
 }
+// The font's own picture of it, made as small as wanted: the average of what falls into each pixel (0.39.12)
+bool colourEmoji(const std::wstring &s, int size, std::vector<uint32_t> &out) {
+    if (!lib && FT_Init_FreeType(&lib))
+        return false;
+    static FT_Face face{};
+    static bool looked{};
+    if (!looked) {
+        looked = true;
+        auto p = FcNameParse(reinterpret_cast<const FcChar8 *>("emoji:color=true"));
+        FcConfigSubstitute(nullptr, p, FcMatchPattern);
+        FcDefaultSubstitute(p);
+        FcResult why{};
+        FcChar8 *file{};
+        auto m = FcFontMatch(nullptr, p, &why);
+        if (m && FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch && FT_New_Face(lib, reinterpret_cast<const char *>(file), 0, &face))
+            face = nullptr;
+        if (m)
+            FcPatternDestroy(m);
+        FcPatternDestroy(p);
+        if (face && !FT_HAS_COLOR(face)) {
+            FT_Done_Face(face);
+            face = nullptr;
+        }
+        if (face && face->num_fixed_sizes)
+            FT_Select_Size(face, face->num_fixed_sizes - 1);
+        else if (face)
+            FT_Set_Pixel_Sizes(face, 0, 128);
+    }
+    const auto n = face ? FT_Get_Char_Index(face, FT_ULong(s[0])) : 0;
+    if (!n || FT_Load_Glyph(face, n, FT_LOAD_COLOR | FT_LOAD_RENDER) || face->glyph->bitmap.pixel_mode != FT_PIXEL_MODE_BGRA)
+        return false;
+    const auto &b = face->glyph->bitmap;
+    const int w = int(b.width), h = int(b.rows), longest = std::max(w, h);
+    if (!longest)
+        return false;
+    out.assign(size_t(size) * size_t(size), 0);
+    const int left = (longest - w) / 2, top = (longest - h) / 2;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            unsigned sum[4]{}, count = 0;
+            for (int v = y * longest / size; v < std::max(y * longest / size + 1, (y + 1) * longest / size); ++v)
+                for (int u = x * longest / size; u < std::max(x * longest / size + 1, (x + 1) * longest / size); ++u, ++count)
+                    if (u >= left && u < left + w && v >= top && v < top + h)
+                        for (int k = 0; k < 4; ++k)
+                            sum[k] += b.buffer[(v - top) * b.pitch + (u - left) * 4 + k];
+            const unsigned a = sum[3] / count;
+            if (!a)
+                continue;
+            uint32_t c = a << 24;
+            for (int k = 0; k < 3; ++k) // the font has the seen part multiplied in
+                c |= std::min(255u, sum[k] * 255 / sum[3]) << (8 * k);
+            out[size_t(y) * size_t(size) + size_t(x)] = c;
+        }
+    return true;
+}
+std::vector<std::wstring> families() {
+    std::vector<std::wstring> v;
+    auto p = FcPatternCreate();
+    auto o = FcObjectSetBuild(FC_FAMILY, nullptr);
+    if (auto s = FcFontList(nullptr, p, o)) {
+        for (int i = 0; i < s->nfont; ++i) {
+            FcChar8 *name{};
+            if (FcPatternGetString(s->fonts[i], FC_FAMILY, 0, &name) == FcResultMatch)
+                v.push_back(wideName(reinterpret_cast<const char *>(name)));
+        }
+        FcFontSetDestroy(s);
+    }
+    FcObjectSetDestroy(o);
+    FcPatternDestroy(p);
+    for (auto &own : loaded)
+        for (auto &f : own.second->families)
+            v.push_back(wideName(f.first));
+    std::sort(v.begin(), v.end());
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    return v;
+}
 bool removeFont(HANDLE h) {
     if (!loaded.count(intptr_t(h)))
         return false;

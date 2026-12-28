@@ -19,6 +19,8 @@
 #include "../core/state.h"
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <shellapi.h>
 #include <shlobj.h>
 using namespace yours;
@@ -97,3 +99,53 @@ UINT DragQueryFileW(HDROP, UINT, LPWSTR, UINT) { return 0; } // WM_DROPFILES: NO
 BOOL DragQueryPoint(HDROP, POINT *) { return FALSE; }
 void DragFinish(HDROP) {}
 void DragAcceptFiles(HWND, BOOL) { missing("files dropped on a window"); }
+// ---- CowKit 0.39.10: the user's folders, as the desktop has them (~/.config/user-dirs.dirs)
+HRESULT SHGetKnownFolderPath(REFGUID id, DWORD how, HANDLE, PWSTR *out) {
+    if (!out)
+        return E_POINTER;
+    *out = nullptr;
+    auto own = std::getenv("HOME");
+    const std::string home = own && *own ? own : "/";
+    auto set = [&](const char *name, const char *without) {
+        auto v = std::getenv(name);
+        return v && *v == '/' ? std::string(v) : home + without;
+    };
+    static const struct { const GUID &id; const char *key, *name; } dirs[]{
+        {FOLDERID_Desktop, "XDG_DESKTOP_DIR", "Desktop"}, {FOLDERID_Documents, "XDG_DOCUMENTS_DIR", "Documents"},
+        {FOLDERID_Downloads, "XDG_DOWNLOAD_DIR", "Downloads"}, {FOLDERID_Music, "XDG_MUSIC_DIR", "Music"},
+        {FOLDERID_Pictures, "XDG_PICTURES_DIR", "Pictures"}, {FOLDERID_Videos, "XDG_VIDEOS_DIR", "Videos"}};
+    std::string path;
+    if (id == FOLDERID_Profile)
+        path = home;
+    else if (id == FOLDERID_LocalAppData)
+        path = set("XDG_DATA_HOME", "/.local/share");
+    else if (id == FOLDERID_RoamingAppData)
+        path = set("XDG_CONFIG_HOME", "/.config");
+    for (auto &d : dirs)
+        if (id == d.id) {
+            path = home + "/" + d.name;
+            std::ifstream f(set("XDG_CONFIG_HOME", "/.config") + "/user-dirs.dirs");
+            for (std::string l; std::getline(f, l);) { // XDG_PICTURES_DIR="$HOME/Bilder"
+                const std::string key = d.key;
+                if (l.compare(0, key.size() + 2, key + "=\"") || l.back() != '"')
+                    continue;
+                auto v = l.substr(key.size() + 2, l.size() - key.size() - 3);
+                path = v.compare(0, 5, "$HOME") ? v : home + v.substr(5);
+            }
+        }
+    if (path.empty()) {
+        missing("SHGetKnownFolderPath: another folder");
+        return HRESULT(0x80070002u); // ERROR_FILE_NOT_FOUND
+    }
+    std::error_code e;
+    if (how & KF_FLAG_CREATE)
+        std::filesystem::create_directories(path, e);
+    if (!(how & KF_FLAG_DONT_VERIFY) && !std::filesystem::is_directory(path, e))
+        return HRESULT(0x80070002u);
+    const auto w = shownPath(path);
+    *out = static_cast<PWSTR>(CoTaskMemAlloc((w.size() + 1) * sizeof(wchar_t)));
+    if (!*out)
+        return HRESULT(0x8007000eu);
+    std::memcpy(*out, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
+    return S_OK;
+}

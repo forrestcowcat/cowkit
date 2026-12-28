@@ -16,6 +16,8 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 #include "controls.h"
+#include <cwchar>
+#include <uxtheme.h>
 namespace yours {
 int scrollLimit(const SCROLLINFO &s) {
     return int(std::max<int64_t>(s.nMin,int64_t(s.nMax)-(s.nPage ? s.nPage-1 : 0)));
@@ -45,8 +47,30 @@ struct Geometry {
         start = arrow + (range ? int((int64_t(pos)-s.nMin)*travel/range) : 0);
     }
 };
-void paintBar(HDC d, RECT r, bool v, const SCROLLINFO &s, bool tracking) {
+// SetWindowTheme(h, L"DarkMode_Explorer", nullptr), as on Windows 10: flat and dark (0.39.12)
+static bool darkBars(HWND h) { return GetPropW(h,L"YOURS.Dark")!=nullptr; }
+static void paintDark(HDC d, RECT r, bool v, const Geometry &g, bool tracking) {
+    auto section = [&](int a,int b) {
+        return v ? RECT{r.left,r.top+a,r.right,r.top+b} : RECT{r.left+a,r.top,r.left+b,r.bottom};
+    };
+    fill(d,r,RGB(23,23,23));
+    if (g.arrow < 4) return;
+    for (int side : {0,1}) {
+        auto button = section(side ? g.length-g.arrow : 0,side ? g.length : g.arrow);
+        int x = (button.left+button.right)/2, y = (button.top+button.bottom)/2;
+        for (int k=0;k<4;++k) {
+            int z = (side ? 1 : -1)*(2-k);
+            fill(d,v ? RECT{x-k,y+z,x+k+1,y+z+1} : RECT{x+z,y-k,x+z+1,y+k+1},g.range ? RGB(155,155,155) : RGB(70,70,70));
+        }
+    }
+    if (g.range && g.thumb) fill(d,section(g.start,g.start+g.thumb),tracking ? RGB(165,165,165) : RGB(77,77,77));
+}
+void paintBar(HDC d, RECT r, bool v, const SCROLLINFO &s, bool tracking, bool dark) {
     if (empty(r)) return;
+    if (dark) {
+        paintDark(d,r,v,Geometry(r,v,s,tracking),tracking);
+        return;
+    }
     Geometry g(r,v,s,tracking);
     auto section = [&](int a,int b) {
         return v ? RECT{r.left,r.top+a,r.right,r.top+b} : RECT{r.left+a,r.top,r.left+b,r.bottom};
@@ -104,10 +128,10 @@ void paintScroll(HWND h) {
     if (!d) return;
     for (int i : {SB_HORZ,SB_VERT})
         if (w->style & flag(i))
-            paintBar(d,strip(h,i),i,w->bars[i],w->scrollAxis==i && w->thumbDrag);
+            paintBar(d,strip(h,i),i,w->bars[i],w->scrollAxis==i && w->thumbDrag,darkBars(h));
     if ((w->style & WS_HSCROLL) && (w->style & WS_VSCROLL)) {
         auto r=client(h);
-        fill(d,{r.right,r.bottom,r.right+barWidth,r.bottom+barWidth},0xc0c0c0);
+        fill(d,{r.right,r.bottom,r.right+barWidth,r.bottom+barWidth},darkBars(h) ? RGB(23,23,23) : 0xc0c0c0);
     }
     ReleaseDC(h,d);
 }
@@ -179,7 +203,7 @@ bool scrollInput(HWND h,UINT m,LPARAM b) {
 LRESULT barProc(HWND h,UINT m,WPARAM a,LPARAM b,Control &,HDC d) {
     auto w=get(h);
     int axis=!!(w->style&SBS_VERT);
-    if (d) { paintBar(d,client(h),axis,w->bars[axis],w->thumbDrag); return 0; }
+    if (d) { paintBar(d,client(h),axis,w->bars[axis],w->thumbDrag,darkBars(h)); return 0; }
     if (m==WM_GETDLGCODE) return DLGC_WANTARROWS;
     if (m==WM_LBUTTONDOWN && scrollInput(h,m,b)) return 0;
     if (m==WM_KEYDOWN && IsWindowEnabled(h)) {
@@ -331,4 +355,19 @@ int ScrollWindowEx(HWND h,int dx,int dy,LPCRECT scroll,LPCRECT clip,HRGN update,
         }
     }
     return result;
+}
+// YOURS draws its controls itself; of a theme only its dark scroll bars count
+HRESULT SetWindowTheme(HWND h, LPCWSTR name, LPCWSTR) {
+    using namespace yours;
+    if (!get(h))
+        return HRESULT(0x80070006u); // ERROR_INVALID_HANDLE
+    const bool dark = name && !std::wcsncmp(name, L"DarkMode", 8);
+    if (dark == darkBars(h))
+        return S_OK;
+    if (dark)
+        SetPropW(h, L"YOURS.Dark", HANDLE(uintptr_t(1)));
+    else
+        RemovePropW(h, L"YOURS.Dark");
+    refresh(h, standalone(get(h)));
+    return S_OK;
 }

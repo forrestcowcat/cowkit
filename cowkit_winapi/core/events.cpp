@@ -244,6 +244,31 @@ BOOL GetMessageW(MSG *out, HWND h, UINT lo, UINT hi) {
         platform::pump(wait);
     }
 }
+// CowKit 0.39.10.  Whatever is in the queue counts, also what was there before; which kind (QS_...) is not looked at
+DWORD MsgWaitForMultipleObjects(DWORD n, const HANDLE *h, BOOL all, DWORD ms, DWORD) {
+    claimThread();
+    const auto from = GetTickCount64();
+    for (;;) {
+        if (n) {
+            const auto r = WaitForMultipleObjects(n, h, all, 0);
+            if (r != WAIT_TIMEOUT)
+                return r;
+        }
+        platform::pump(0);
+        MSG m;
+        int wait;
+        if (poll(&m, nullptr, 0, 0, PM_NOREMOVE, wait))
+            return WAIT_OBJECT_0 + n;
+        const auto gone = GetTickCount64() - from;
+        if (ms != INFINITE && gone >= ms)
+            return WAIT_TIMEOUT;
+        if (ms != INFINITE && (wait < 0 || uint64_t(wait) > ms - gone))
+            wait = int(std::min<uint64_t>(ms - gone, 60000));
+        if (n && (wait < 0 || wait > 10)) // the objects are not the platform's: looked at every now and then
+            wait = 10;
+        platform::pump(wait);
+    }
+}
 LONG GetMessageTime() { return LONG(last); }
 void yours::key(HWND h, UINT message, UINT vk, wchar_t text, bool right) {
     const bool up = message == WM_KEYUP || message == WM_SYSKEYUP, held = GetKeyState(vk) < 0;
@@ -366,7 +391,11 @@ HDC BeginPaint(HWND h, PAINTSTRUCT *p) {
     if (!w || !p)
         return nullptr;
     *p = {};
-    p->rcPaint = w->invalid;
+    RECT room{};
+    GetClientRect(h, &room); // smaller since it was invalidated: only what there still is (CowKit 0.39.12)
+    p->rcPaint = intersection(w->invalid, room);
+    if (empty(p->rcPaint))
+        p->rcPaint = {};
     p->hdc = platform::paint(h, p->rcPaint);
     if (!p->hdc)
         return nullptr;

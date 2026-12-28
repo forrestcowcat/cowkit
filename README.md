@@ -1,4 +1,4 @@
-# CowKit 0.39.06
+# CowKit 0.39.12
 
 English · [中文](README.zh-CN.md)
 
@@ -56,6 +56,9 @@ Forrest Cowcat's own parts, in the namespace `cowkit::originals`. Most need Qt.
 | `input/` | Mouse and keyboard for widgets that are never shown because the program draws the interface on the graphics card; keys read from Windows' key messages and raw input |
 | `settings/` | Where a program keeps its settings; portable mode |
 | `app/` | A log file, crash reports (Windows), program data in the user's folder |
+| `system/` | Files, paths, environment variables, the user's folders, local time and loading a DLL or `.so`, all in UTF-8 and without Qt; keeping the screen awake; keys and mouse buttons for a foreign window; finding where the interface stalls |
+| `text/` | UTF-8 to and from UTF-16, Latin-1 and the system's encoding; Base64, SHA-1, wildcards, file URLs (no Qt) |
+| `signal/` | A signal for classes that are not a QObject, with return values (one header) |
 | `dialog/` | Windows' own colour dialog; layout in dialog units (DLU) |
 | `win32res/` | Reads resource-only Windows DLLs (dialogs, menus, strings) on any system, without running their code |
 | `process/` | Running WSL commands from a Windows program; preferring a CPU's fast cores |
@@ -98,6 +101,7 @@ You supply a libX11 source tree and name it with `COWKIT_X11_LIBX11_DIR`. Motif 
 ### cowkit_posix
 The POSIX a Unix program misses on Windows.
 - `prelude/` gives MSVC and MinGW-w64 `unistd.h`, `dirent.h`, `pthread.h`, `regex.h`, `pwd.h` and others, with implementations for files, processes, signals, file locks and threads.
+- `programs/` adds `getopt.h`, `sys/resource.h`, `random` and `srandom` for small command-line programs (link `cowkit_posix_programs`).
 - `msvc/` is a smaller set of a few headers and macros.
 - `stdio/` and `process/` make line ends the same everywhere, and end a process with all its children.
 - `bionic/` has the `<sys/timeb.h>` that Android's C library lacks.
@@ -135,7 +139,7 @@ Two platform layers: `xcb` (Linux, no Qt: windows through xcb, text through Free
 In your program's CMake:
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.06/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.12/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -163,7 +167,7 @@ A graphics layer that puts a 32-bit picture from memory on a window, **with no Q
 - With Direct3D 11 you can hand it triangles, which the graphics card draws with MSAA.
 - `win32rhi/qt/` is an optional adapter for Qt 5 and Qt 6 programs.
 
-It can be used alone: `add_subdirectory(cowkit_0.39.06/win32rhi)`, then link `CowKit::Win32RHI`.
+It can be used alone: `add_subdirectory(cowkit_0.39.12/win32rhi)`, then link `CowKit::Win32RHI`.
 
 ## Using it
 
@@ -171,7 +175,7 @@ Put the whole folder in your project and switch on the layers you want in CMake 
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # for cowkit_juce_qt
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # for cowkit_originals
-add_subdirectory(third_party/cowkit_0.39.06)
+add_subdirectory(third_party/cowkit_0.39.12)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```
