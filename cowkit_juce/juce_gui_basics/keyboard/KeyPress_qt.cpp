@@ -28,7 +28,9 @@
 #include <set>
 
 #if defined(_WIN32)
-#  define NOMINMAX
+#  ifndef NOMINMAX   // (MinGW's C++ library may have it already)
+#    define NOMINMAX
+#  endif
 #  include <windows.h>
 #endif
 

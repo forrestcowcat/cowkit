@@ -48,7 +48,9 @@
 #include <QMouseEvent>
 #include <QPlatformSurfaceEvent>
 #include <QTimer>
+#if QT_CONFIG( vulkan )   // (a Qt built without Vulkan has no such header)
 #include <QVulkanInstance>
+#endif
 #include <QWheelEvent>
 #include <QWidget>
 #include <QtDebug>

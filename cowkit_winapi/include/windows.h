@@ -20,6 +20,22 @@
 #include <wctype.h>
 #include <cstddef>
 #include <cstdint>
+// [patched] CowKit 0.39.15, requested by Forrest Cowcat: on Windows (winx/) these are called by code that was compiled with
+// Windows' own headers, and Windows' own functions by this: C names, as there
+#if defined(_MSC_VER) && !defined(__clang__)   // CowKit 0.39.15: cl.exe has no __builtin_
+#include <string.h>
+#define __builtin_memset memset
+#define __builtin_memcpy memcpy
+#define __builtin_memcmp memcmp
+#endif
+#ifdef _WIN32
+#define YOURS_C extern "C"
+#else
+#define YOURS_C
+#endif
+#if defined(_WIN32) && defined(__cplusplus)
+extern "C" {
+#endif
 #define WINAPI
 #define CALLBACK
 #define APIENTRY
@@ -1104,14 +1120,17 @@ int EndPage(HDC);
 #define FAR
 #define NEAR
 #define PASCAL
-#ifndef __declspec
+#if !defined(__declspec) && !defined(_MSC_VER)   // (cl has its own: the CRT needs selectany)
 #define __declspec(what)
 #endif
 #define WINAPIV
 #define STDMETHODCALLTYPE
 #define STDAPICALLTYPE
+#undef __stdcall
 #define __stdcall
+#undef __cdecl
 #define __cdecl
+#undef __fastcall
 #define __fastcall
 using CHAR = char;
 using UCHAR = unsigned char;
@@ -1149,13 +1168,19 @@ using CLSID = GUID;
 using REFGUID = const GUID &;
 using REFIID = const IID &;
 using REFCLSID = const CLSID &;
+#ifdef _WIN32
+extern "C++" {
+#endif
 inline bool operator==(const GUID &a, const GUID &b) { return !__builtin_memcmp(&a, &b, sizeof a); }
 inline bool operator!=(const GUID &a, const GUID &b) { return !(a == b); }
+#ifdef _WIN32
+}
+#endif
 #define IsEqualGUID(a, b) ((a) == (b))
 #define IsEqualIID(a, b) ((a) == (b))
 // a constant may be in every file: no object needs to define it (INITGUID)
 #define DEFINE_GUID(n, l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8) \
-    static const GUID n __attribute__((unused)) = {l, w1, w2, {b1, b2, b3, b4, b5, b6, b7, b8}}
+    [[maybe_unused]] static const GUID n = {l, w1, w2, {b1, b2, b3, b4, b5, b6, b7, b8}}
 // ---- modules and what is in them (kernel32/resources.cpp): .res files and Windows DLLs, one or the other
 BOOL FreeLibrary(HMODULE);
 HRSRC FindResourceW(HMODULE, LPCWSTR name, LPCWSTR type);
@@ -1446,5 +1471,8 @@ BOOL RegisterWaitForSingleObject(HANDLE *, HANDLE, WAITORTIMERCALLBACK, LPVOID, 
 BOOL UnregisterWait(HANDLE);
 BOOL UnregisterWaitEx(HANDLE, HANDLE);
 HANDLE GetStdHandle(DWORD);
+#if defined(_WIN32) && defined(__cplusplus)
+}
+#endif
 #include "winreg.h"
 #include "generic.h"

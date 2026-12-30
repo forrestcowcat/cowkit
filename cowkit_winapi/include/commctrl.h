@@ -17,6 +17,9 @@
  */
 #pragma once
 #include "windows.h"
+#if defined(_WIN32) && defined(__cplusplus)
+extern "C" {
+#endif
 // W7 (CowKit 0.38.05): subclassing, the report list view with its header, tool tips, the progress bar
 struct INITCOMMONCONTROLSEX {
     DWORD dwSize, dwICC;
@@ -304,7 +307,13 @@ int ImageList_GetImageCount(HIMAGELIST);
 BOOL ImageList_GetIconSize(HIMAGELIST, int *, int *);
 BOOL ImageList_Draw(HIMAGELIST, int, HDC, int, int, UINT);
 inline LRESULT y_send(HWND h, UINT m, WPARAM a, LPARAM b) { return SendMessageW(h, m, a, b); }
+#ifdef _WIN32
+extern "C++" {
+#endif
 template <class T> T y_as(HWND h, UINT m, WPARAM a, LPARAM b) { return (T)SendMessageW(h, m, a, b); } // the macros' own
+#ifdef _WIN32
+}
+#endif
 #define ListView_GetItemCount(h) (y_as<int>(h, LVM_GETITEMCOUNT, 0, 0))
 #define ListView_GetItem(h, p) (y_as<BOOL>(h, LVM_GETITEMW, 0, (LPARAM)(p)))
 #define ListView_SetItem(h, p) (y_as<BOOL>(h, LVM_SETITEMW, 0, (LPARAM)(p)))
@@ -431,3 +440,6 @@ struct BUTTON_IMAGELIST {
     RECT margin;
     UINT uAlign;
 };
+#if defined(_WIN32) && defined(__cplusplus)
+}
+#endif

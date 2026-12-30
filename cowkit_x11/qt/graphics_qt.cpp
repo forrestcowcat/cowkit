@@ -18,6 +18,7 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 // graphics_qt.cpp: see graphics_qt.h.  CowKit 0.37.35.08, requested by Forrest Cowcat.
+#include "qt5or6_qt.h"   // [patched] 0.39.19
 #include "graphics_qt.h"
 
 #include <QCloseEvent>
@@ -126,14 +127,14 @@ protected:
         if (!view_)
             return;   // closed: only waits to be deleted (0.37.35.13)
         if (e->button() == Qt::LeftButton) {
-            if (view_->onFloatArrow(static_cast<int>(e->position().x()), static_cast<int>(e->position().y()))) {
+            if (view_->onFloatArrow(static_cast<int>(placeOf(e).x()), static_cast<int>(placeOf(e).y()))) {
                 view_->narrowOrWiden();
                 return;
             }
-            grab_ = e->position().toPoint();
+            grab_ = placeOf(e).toPoint();
             dragging_ = true;
         } else if (e->button() == Qt::RightButton) {
-            const QPoint g = e->globalPosition().toPoint();
+            const QPoint g = screenPlaceOf(e).toPoint();
             graphicsMenu(view_, g.x(), g.y());
         }
     }
@@ -143,7 +144,7 @@ protected:
         if (!view_)
             return;   // closed: only waits to be deleted (0.37.35.13)
         dragging_ = false;
-        const int x = static_cast<int>(e->position().x()), y = static_cast<int>(e->position().y());
+        const int x = static_cast<int>(placeOf(e).x()), y = static_cast<int>(placeOf(e).y());
         if (e->button() == Qt::LeftButton && view_->onFloatArrow(x, y))
             view_->narrowOrWiden();
         else if (e->button() == Qt::LeftButton)
@@ -154,10 +155,10 @@ protected:
         if (!view_)
             return;   // closed: only waits to be deleted (0.37.35.13)
         if (dragging_)
-            moveTo(e->globalPosition().toPoint() - grab_);
+            moveTo(screenPlaceOf(e).toPoint() - grab_);
         else
-            hover(view_->onFloatTriangle(static_cast<int>(e->position().x()), static_cast<int>(e->position().y())),
-                  view_->onFloatArrow(static_cast<int>(e->position().x()), static_cast<int>(e->position().y())));
+            hover(view_->onFloatTriangle(static_cast<int>(placeOf(e).x()), static_cast<int>(placeOf(e).y())),
+                  view_->onFloatArrow(static_cast<int>(placeOf(e).x()), static_cast<int>(placeOf(e).y())));
     }
     bool event(QEvent* e) override
     {

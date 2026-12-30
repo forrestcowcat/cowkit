@@ -240,7 +240,7 @@ static QRegion regionOfOnes(const Surf* m, int dx, int dy, int maxW = -1, int ma
     const QImage& img = m->img;
     const int W = maxW >= 0 && maxW < img.width() ? maxW : img.width();
     const int H = maxH >= 0 && maxH < img.height() ? maxH : img.height();
-    QList<QRect> rects;
+    QVector<QRect> rects;   // (Qt 6: the same as QList; Qt 5's QList is not in one piece)
     for (int y = 0; y < H; ++y) {
         const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
         int x = 0;

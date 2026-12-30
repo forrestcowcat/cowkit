@@ -15,11 +15,12 @@
  * and associated documentation files, to deal in the software without restriction, subject to
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
-// Icons, cursors and bitmaps out of a module's resources (CowKit 0.38.09): 1, 4, 8, 16, 24 and 32 bits.  Icons as PNG:
-// NOT PORTED YET.
+// Icons, cursors and bitmaps out of a module's resources (CowKit 0.38.09): 1, 4, 8, 16, 24 and 32 bits, and icons as
+// PNG (CowKit 0.39.18).
 #include "../core/drawing.h"
 #include "../kernel32/resources.h"
 #include "controls.h"
+#include "../windowscodecs/pictures.h"
 namespace yours {
 namespace {
 struct Icon {
@@ -95,7 +96,9 @@ bool decode(Reader r, bool half, int &w, int &h, std::vector<uint32_t> &px, bool
 // One picture of an icon or a cursor, with its mask
 bool picture(Reader r, Icon &i) {
     if (r.end - r.p > 8 && r.p[0] == 0x89 && r.p[1] == 'P') {
-        missing("icons as PNG");
+        if (pngRead(r.p, size_t(r.end - r.p), i.w, i.h, i.pixels))
+            return true;
+        missing("icons as PNG that is interlaced or has not 8 bits a channel");
         return false;
     }
     bool alpha;

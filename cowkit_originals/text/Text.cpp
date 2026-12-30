@@ -106,7 +106,19 @@ namespace cowkit::originals
 		return p == pattern.size();
 	}
 
-	std::string Text::toBase64(const void* data,std::size_t size)
+	std::vector<std::string> Text::split(const std::string& text,const std::string& separators)
+{
+	std::vector<std::string> pieces;
+	for (std::size_t at = text.find_first_not_of(separators); at != std::string::npos; )
+	{
+		const std::size_t to = text.find_first_of(separators,at);
+		pieces.push_back(text.substr(at,to == std::string::npos ? to : to - at));
+		at = to == std::string::npos ? to : text.find_first_not_of(separators,to);
+	}
+	return pieces;
+}
+
+std::string Text::toBase64(const void* data,std::size_t size)
 	{
 		const unsigned char* d = static_cast<const unsigned char*>(data);
 		std::string out;

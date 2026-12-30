@@ -20,8 +20,19 @@
 #pragma once
 #include "../core/drawing.h"
 #include <functional>
+#ifdef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: winx/ has it too.  xcb.h's own xcb_windefs.h would bring
+#define _XCB_WINDEFS_H // Windows' headers, which are not these files'; what it says that matters:
+#ifndef XCB_EXTERN
+#define XCB_EXTERN extern
+#endif
+struct iovec {
+    void *iov_base;
+    int iov_len;
+};
+#endif
 #include <xcb/xcb.h>
 namespace yours::platform {
+#ifndef _WIN32
 // ---- spans.cpp: rows of pixels through a DC's clip
 class Rows {
   public:
@@ -41,6 +52,7 @@ void box(const Draw &, RECT);
 void roundBox(const Draw &, RECT, int cx, int cy);
 // ---- text.cpp
 void text(const Draw &, POINT, const std::wstring &);
+#endif
 void closeFonts();
 std::string utf8(const std::wstring &);
 // ---- screen.cpp: a window's picture to the X server

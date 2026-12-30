@@ -1,7 +1,7 @@
-# YOURS · 把一个 Windows 程序的源码编到 Linux 上（CowKit 0.39.12）
+# YOURS · 把一个 Windows 程序的源码编到 Linux 上（CowKit 0.39.18）
 
     set(YOURS_PLATFORM xcb CACHE STRING "")                  # 不走 Qt；qt 也行
-    include(third_party/cowkit_0.39.12/cowkit_winapi/cowkit_winapi.cmake)
+    include(third_party/cowkit_0.39.18/cowkit_winapi/cowkit_winapi.cmake)
     add_executable(app ...)
     target_compile_definitions(app PRIVATE UNICODE _UNICODE)
     target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)   # WinMain 或 wWinMain
@@ -398,3 +398,52 @@ x64 GCC，Qt 6.8.2 offscreen，-Wall -Wextra -Werror。普通 Qt 5/5，ASan+UBSa
 在手机打开 hellowin。拖标题栏让 A、B 叠放，从 Windows 菜单切换。Touch 选 Direct Touch，单击看 Left，长按看 Right，切到 Touchpad 模式再双指平行拖看 Wheel。点 A 输入中文和退格，点 B 键盘应收起。切后台、回来、旋转、缩放，检查文字和计数。分别关窗，最后一个关闭后退出。请回传截图、异常步骤与 build-android-yours 下 configure.log、build.log。
 
 另试 Xvfb/xcb 时沙箱无法建立 X server 监听套接字，未能验证 xcb。Linux 上述结果均为 offscreen。
+
+## 在 Windows 上，窗口放到 X server（winx，CowKit 0.39.15）
+
+    set(WINX_PRELUDE <你的 cowkit_posix prelude 目标>)
+    set(WINX_X11 <not_cowkit>/not_cowkit_qtbase/6.12.0/qxcb_windows)
+    include(<cowkit>/cowkit_winapi/winx/winx.cmake)
+    add_executable(app app.cpp ${COWKIT_WINX_OBJECTS})
+    target_link_libraries(app PRIVATE CowKit::WinX)
+
+程序用 Windows 自己的头文件编，源码不改。管窗口的函数是 YOURS 的，其余是 Windows 的。所有静态库只要调窗口函数，也要用 CowKit::WinX 的定义编，否则它们会去找 Windows 的窗口。查一下：exe 从 user32.dll 要的应该只剩画字、图标、颜色、剪贴板。别的程序（EnumWindows、PrintWindow）看不见这些窗口。
+
+## 不要 X server：YOURS 接到 MINE 上（CowKit 0.39.16）
+
+Win32 → X → Win32，全在一个 exe 里。先编猫包的 cowkit_x11，再 include winx.cmake：
+
+    set(COWKIT_X11 ON)  set(COWKIT_X11_BACKEND WIN32)  set(COWKIT_X11_WIN32_DRAW GDI)  set(COWKIT_X11_WINDOWS_OWN ON)
+    set(COWKIT_X11_LIBX11_DIR <一份 libX11 源码>)
+    add_subdirectory(<cowkit> cowkit)
+    set(WINX_MINE ON)
+    include(<cowkit>/cowkit_winapi/winx/winx.cmake)
+
+YOURS 照旧调 xcb 的函数，`winx/mine/xcb_on_mine.cpp` 用 MINE 的 Xlib 实现这些函数。MINE 开窗口要的是 Windows 自己的 CreateWindowExW，不是 YOURS 的，`winx/mine/windows_own.h` 管这个。窗口用 Win32RHI 显示（Direct3D 11 起）。一个 X 像素就是一个屏幕像素：程序认得高分屏就自己按比例画。
+
+## 同一个 exe 里还有别人要开 Windows 自己的窗口（CowKit 0.39.17）
+
+YOURS 编进 exe 以后占了 `ShowWindow`、`GetDC` 这些名字。exe 里别的代码（比如 VcXsrv 的 X server）要的是 Windows 自己的：
+
+    set(WINX_OWN_NAMES ON)     # include winx.cmake 之前
+    target_compile_options(那个库 PRIVATE /FI<cowkit>/cowkit_winapi/winx/windows_own_names.h)     # gcc：-include
+
+源码不改，C 和 C++ 都行。头文件只把名字换成 `cowkitOwn_ShowWindow`，Windows 的头文件就会把它声明成从 DLL 导入的函数，编译器去读 `__imp_cowkitOwn_ShowWindow` 这个指针，`windows_own_names.cpp` 在程序启动时把它指到 user32.dll 的 ShowWindow。只有 64 位。
+
+`WINX_XCB`：程序已经有一份 libxcb 时用那一份。
+
+## Linux 上不要 X server：YOURS 接 MINE（CowKit 0.39.18）
+
+    set(YOURS_PLATFORM mine CACHE STRING "")
+    set(COWKIT_X11 ON CACHE BOOL "")                  # 其他 COWKIT_* 用不着的都关掉
+    set(COWKIT_X11_BACKEND QT CACHE STRING "")
+    set(COWKIT_X11_LIBX11_DIR <Consed>/third_party/x11 CACHE PATH "")
+    add_subdirectory(third_party/cowkit_0.39.18)      # 先有 cowkit_x11
+    include(third_party/cowkit_0.39.18/cowkit_winapi/cowkit_winapi.cmake)
+
+程序是 Win32 的，窗口变成 X 的，X 又在程序自己里面（cowkit_x11），最后由 Qt 6 放到桌面上。X11 桌面、Wayland、offscreen 都行。屏幕比例跟 Qt 走，字按大的画。
+
+- `xcb/xcb.cmake` 让程序不往外露名字（`--version-script`）：Qt 自己的 xcb 插件也要找 `XOpenDisplay`，它要的是系统那一个。
+- `winx/mine/xcb_names.h`：YOURS 用到的 54 个 xcb 函数换了名字（`mine_xcb_…`），跟真 libxcb 不撞。
+- Wayland 上没有"窗口在屏幕哪里"：`GetWindowRect` 的左上角是程序自己以为的，`SetWindowPos` 挪不动别的位置。菜单、下拉框、提示是 xdg_popup，位置对。
+- 单独编测试：`cmake -S cowkit_winapi -B build_mine -DYOURS_PLATFORM=mine -DCOWKIT_X11_LIBX11_DIR=<Consed>/third_party/x11`

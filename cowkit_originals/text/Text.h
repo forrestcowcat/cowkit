@@ -19,6 +19,9 @@ namespace cowkit::originals
 
 		static bool matches(const std::string& pattern,const std::string& text);	// "*.so": * any, ? one character; the whole text
 
+		// the pieces between any of these characters, empty ones left out (1.00.05)
+		static std::vector<std::string> split(const std::string& text,const std::string& separators);
+
 		static std::string toBase64(const void* data,std::size_t size);
 		static std::string fromBase64(const std::string& text);	// what is no Base64 in between (line ends) is passed over
 

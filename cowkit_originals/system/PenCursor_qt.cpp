@@ -31,10 +31,81 @@
 #include <QImage>
 #include <QPixmap>
 
+#include <algorithm>
+#include <vector>
+
 #include "PenCursor_qt.h"
 
 namespace cowkit::originals
 {
+#ifdef _WIN32
+	namespace
+	{
+		// (Not QImage::fromHICON: that is for icons, whose hotspot is their middle, and takes twice the hotspot for
+		// the size. A cursor's hotspot is anywhere; the pen's is its tip, in the corner: an empty image.)
+		// Drawn on black and on white: what differs is what shows through.
+		QImage cursorImage(HCURSOR cursor,int w,int h)
+		{
+			if (w <= 0 || h <= 0)
+				return QImage();
+
+			BITMAPINFO info = {};
+			info.bmiHeader.biSize = sizeof(info.bmiHeader);
+			info.bmiHeader.biWidth = w;
+			info.bmiHeader.biHeight = -h;	// the top row first
+			info.bmiHeader.biPlanes = 1;
+			info.bmiHeader.biBitCount = 32;
+			info.bmiHeader.biCompression = BI_RGB;
+
+			void* bits = nullptr;
+			const HDC dc = CreateCompatibleDC(nullptr);
+			const HBITMAP bitmap = dc ? CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0) : nullptr;
+			QImage image;
+
+			if (bitmap)
+			{
+				const HGDIOBJ before = SelectObject(dc,bitmap);
+				const DWORD* const pixels = static_cast<const DWORD*>(bits);
+				const int count = w * h;
+				std::vector<DWORD> onBlack;
+
+				PatBlt(dc,0,0,w,h,BLACKNESS);
+				bool drawn = DrawIconEx(dc,0,0,cursor,w,h,0,nullptr,DI_NORMAL) != 0;
+				GdiFlush();
+				onBlack.assign(pixels,pixels + count);
+
+				PatBlt(dc,0,0,w,h,WHITENESS);
+				drawn = DrawIconEx(dc,0,0,cursor,w,h,0,nullptr,DI_NORMAL) != 0 && drawn;
+				GdiFlush();
+
+				if (drawn)
+				{
+					image = QImage(w,h,QImage::Format_ARGB32_Premultiplied);
+
+					for (int i = 0; i < count; ++i)
+					{
+						const int black = static_cast<int>(onBlack[static_cast<size_t>(i)] >> 8 & 0xff);
+						const int white = static_cast<int>(pixels[i] >> 8 & 0xff);
+						const int alpha = std::clamp(255 - (white - black),0,255);	// (one that inverts: solid)
+						const int red = std::min(alpha,static_cast<int>(onBlack[static_cast<size_t>(i)] >> 16 & 0xff));
+						const int green = std::min(alpha,black);
+						const int blue = std::min(alpha,static_cast<int>(onBlack[static_cast<size_t>(i)] & 0xff));
+						reinterpret_cast<QRgb*>(image.scanLine(i / w))[i % w] = qRgba(red,green,blue,alpha);
+					}
+				}
+
+				SelectObject(dc,before);
+				DeleteObject(bitmap);
+			}
+
+			if (dc)
+				DeleteDC(dc);
+
+			return image;
+		}
+	}
+#endif
+
 	bool systemPenCursorQt(QCursor& cursor)
 	{
 #ifdef _WIN32
@@ -44,13 +115,17 @@ namespace cowkit::originals
 		if (!pen || !GetIconInfo(pen,&info))
 			return false;
 
+		// the size: the colours', or the mask's, which without colours holds two pictures one above the other
+		BITMAP bitmap = {};
+		const bool sized = GetObjectW(info.hbmColor ? info.hbmColor : info.hbmMask,sizeof(bitmap),&bitmap) != 0;
+
 		if (info.hbmMask)
 			DeleteObject(info.hbmMask);
 
 		if (info.hbmColor)
 			DeleteObject(info.hbmColor);
 
-		const QImage image = QImage::fromHICON(static_cast<HICON>(pen));
+		const QImage image = sized ? cursorImage(pen,bitmap.bmWidth,info.hbmColor ? bitmap.bmHeight : bitmap.bmHeight / 2) : QImage();
 
 		if (image.isNull())
 			return false;

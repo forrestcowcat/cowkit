@@ -39,6 +39,21 @@ namespace cowkit::originals
 			return era * 146097 + doe - 719468;
 		}
 
+		// The short forms that C99 brought, in the older ones: msvcrt.dll, which MinGW's programs use, does not
+		// know them, and then writes nothing at all.
+		const char* spelled(char what)
+		{
+			switch (what)
+			{
+				case 'F': return "%Y-%m-%d";
+				case 'T': return "%H:%M:%S";
+				case 'R': return "%H:%M";
+				case 'D': return "%m/%d/%y";
+				case 'h': return "%b";
+				default: return nullptr;
+			}
+		}
+
 		std::tm split(std::time_t t,bool local)
 		{
 			std::tm tm {};
@@ -188,6 +203,11 @@ namespace cowkit::originals
 				char buffer[16];
 				std::snprintf(buffer,sizeof(buffer),"%06d",micro);
 				plain += buffer;
+				++i;
+			}
+			else if (const char* longer = spelled(what); longer && !colons)
+			{
+				plain += longer;
 				++i;
 			}
 			else

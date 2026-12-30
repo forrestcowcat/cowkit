@@ -34,6 +34,7 @@
 #include "../core/backend_draw.h"
 #include "backend_common_qt.h"   // [patched] 0.37.42.00: shared with backend_widget_qt.cpp
 #include "surf_qt.h"
+#include "enlarge_qt.h"   // [patched] 0.39.14, requested by Forrest Cowcat
 
 #include "../core/scenetap.h"         // [patched] 0.37.35.17
 #include "../graphics/gfxfeed.h"
@@ -56,6 +57,7 @@
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHash>
+#include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
 #include <QMimeData>
@@ -108,6 +110,14 @@ static TopWindow* delivering = nullptr;   // the window whose event is being han
 static std::vector<TopWindow*> allTops;   // [patched] 0.37.20: to switch them all to QPainter when QRhi stops
 static void rhiStopped();
 
+// [patched] 0.39.18, requested by Forrest Cowcat: Wayland knows no window without a window manager and no places on the screen; a menu
+// is an xdg_popup of the window it belongs to.  Qt makes one of a Qt::ToolTip that has a transient parent
+static bool onWayland()
+{
+    static const bool yes = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    return yes;
+}
+
 class TopWindow : public QWindow {
 public:
     TopWindow(unsigned long xid, bool bypassWm) : xid_(xid), bypass_(bypassWm)
@@ -115,6 +125,8 @@ public:
         if (bypassWm)
             setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus |
                      Qt::BypassWindowManagerHint);
+        if (bypassWm && onWayland())   // [patched] 0.39.18
+            setFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
         // [patched] CowKit 0.37.7 (3b-M6), requested by Forrest Cowcat: how the picture gets on the
         // screen -- QRhi when built and working (not for menus and tool tips), else QPainter
         if (!bypassWm && rhiPresenting()) {
@@ -247,7 +259,8 @@ protected:
     {
         if (bypass_)
             return nullptr;
-        const bool can = presenter_ && RhiPresenter::canDraw();
+        // [patched] 0.39.14, requested by Forrest Cowcat: at 125%, 150% ... the CPU's picture, enlarged (as win32/backend_win32.cpp)
+        const bool can = presenter_ && RhiPresenter::canDraw() && !wantsEnlarger(devicePixelRatio());
         cowkit::graphics::setGpuCapable(can);
         if (!can || !scene::on() || at.empty())
             return nullptr;
@@ -270,15 +283,28 @@ protected:
             backingStore_->resize(size());
             region = QRect(QPoint(0, 0), size());
         }
+        const bool smooth = wantsEnlarger(devicePixelRatio()) && img.size() == size();   // [patched] 0.39.14, requested by Forrest Cowcat
+        if (smooth)
+            region = withEdges(region);
         region &= QRect(QPoint(0, 0), size());
         if (region.isEmpty())
             return true;
+        QImage big;
+        if (smooth) {
+            QRegion part = region;
+            big = enlargedImage(enlarger_, img, (QSizeF(img.size()) * devicePixelRatio()).toSize(), part);
+            big.setDevicePixelRatio(devicePixelRatio());
+        }
         backingStore_->beginPaint(region);
         {
             QPainter p(backingStore_->paintDevice());
             p.setCompositionMode(QPainter::CompositionMode_Source);
-            for (const QRect& r : region)
-                p.drawImage(r, img, r);
+            if (!big.isNull()) {
+                p.setClipRegion(region);
+                p.drawImage(QPointF(0, 0), big);
+            } else
+                for (const QRect& r : region)
+                    p.drawImage(r, img, r);
         }
         backingStore_->endPaint();
         backingStore_->flush(region);
@@ -291,14 +317,8 @@ protected:
         else if (graphics_)
             graphics_->hideFloats();   // [patched] 0.37.35.08
     }
-    void moveEvent(QMoveEvent* e) override { QWindow::moveEvent(e); configured(); }
-    void resizeEvent(QResizeEvent* e) override { QWindow::resizeEvent(e); configured(); }
-    void closeEvent(QCloseEvent* e) override
-    {
-        e->ignore();   // the X side decides (WM_DELETE_WINDOW)
-        Event ev = base(Ev::Close);
-        deliver(ev);
-    }
+    void moveEvent(QMoveEvent* e) override { QWindow::moveEvent(e); configured(); frameCheck(); }
+    void resizeEvent(QResizeEvent* e) override { QWindow::resizeEvent(e); configured(); frameCheck(); }
     void focusInEvent(QFocusEvent*) override { Event ev = base(Ev::FocusGot); deliver(ev); }
     void focusOutEvent(QFocusEvent*) override { Event ev = base(Ev::FocusLost); deliver(ev); }
     bool event(QEvent* e) override
@@ -321,10 +341,16 @@ protected:
                 present(r);
             return true;
         }
+        if (e->type() == QEvent::Close) {   // (closeEvent in Qt 6 only: here for both, [patched] 0.39.19)
+            e->ignore();   // the X side decides (WM_DELETE_WINDOW)
+            Event ev = base(Ev::Close);
+            deliver(ev);
+            return true;
+        }
         // QWindow has no enterEvent / leaveEvent of its own
         if (e->type() == QEvent::Enter) {
             QEnterEvent* ee = static_cast<QEnterEvent*>(e);
-            Event ev = pointer(Ev::PointerIn, ee->position(), ee->globalPosition(), QGuiApplication::mouseButtons(),
+            Event ev = pointer(Ev::PointerIn, placeOf(ee), screenPlaceOf(ee), QGuiApplication::mouseButtons(),
                                QGuiApplication::keyboardModifiers());
             deliver(ev);
             return true;
@@ -349,7 +375,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* e) override { e->accept(); }
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        Event ev = pointer(Ev::Motion, e->position(), e->globalPosition(), e->buttons(), e->modifiers());
+        Event ev = pointer(Ev::Motion, placeOf(e), screenPlaceOf(e), e->buttons(), e->modifiers());
         deliver(ev);
     }
     void wheelEvent(QWheelEvent* e) override
@@ -371,10 +397,37 @@ protected:
 
 private:
     unsigned long xid_;
+public:
     bool bypass_;
+    QPoint asked_;   // [patched] 0.39.18: see setTopGeometry
+    bool usePosition_ = false, frameAt_ = false;
+    // [patched] 0.39.19, requested by Forrest Cowcat: some window managers took the place for the window's inside when it came with a new size
+    // (Openbox, now and then: the title bar was above the screen).  Once the frame is known: put right, within the first
+    // seconds only -- later it is where the user put it
+    void frameCheck()
+    {
+        if (!frameAt_ || !shownAt_.isValid() || shownAt_.elapsed() > 3000)
+            return;
+        QTimer::singleShot(150, this, [this]() {
+            QWindow* const w = this;
+            if (!frameAt_ || !w || !w->isVisible() || (w->windowStates() & (Qt::WindowMinimized | Qt::WindowMaximized)))
+                return;
+            const QMargins m = w->frameMargins();
+            if (m.top() > 0 && w->y() == asked_.y() && corrected_ < 2) {
+                corrected_++;
+                w->setPosition(asked_ + QPoint(m.left(), m.top()));
+            }
+        });
+    }
+    QElapsedTimer shownAt_;
+    int corrected_ = 0;
+    // [patched] 0.39.18: Wayland: the window this popup is shown from
+    void findOwner();
+private:
     int wheelAccum_ = 0;
     RhiPresenter* presenter_ = nullptr;     // 0.37.7: QRhi, or none (QPainter)
     QBackingStore* backingStore_ = nullptr;
+    Enlarger enlarger_;   // [patched] 0.39.14, requested by Forrest Cowcat
     std::unique_ptr<WindowGraphicsQt> graphics_;   // [patched] 0.37.35.08
     bool laid_ = false, noHdr_ = false;
     cowkit::graphics::Feeder feeder_;              // [patched] 0.37.35.17
@@ -406,7 +459,7 @@ private:
         // X's state is from before the event: a press without its own button, a release with it
         Qt::MouseButtons before = e->buttons();
         if (press) before &= ~e->button(); else before |= e->button();
-        Event ev = pointer(press ? Ev::Press : Ev::Release, e->position(), e->globalPosition(), before, e->modifiers());
+        Event ev = pointer(press ? Ev::Press : Ev::Release, placeOf(e), screenPlaceOf(e), before, e->modifiers());
         ev.button = b;
         deliver(ev);
     }
@@ -454,12 +507,38 @@ void TopWindow::key(QKeyEvent* e, bool press)
     deliver(ev);
 }
 
+// The newest popup at whose edge or in which this one begins (a menu's submenu), else the program's active window
+void TopWindow::findOwner()
+{
+    const QPoint at = position();
+    TopWindow *found = nullptr, *any = nullptr;
+    for (TopWindow* t : allTops) {
+        if (t == this || !t->isVisible())
+            continue;
+        if (t->bypass_) {
+            if (t->geometry().adjusted(-4, -4, 4, 4).contains(at))
+                found = t;
+        } else if (!any || t->isActive() || (!any->isActive() && t->geometry().contains(at))) {
+            any = t;
+        }
+    }
+    setTransientParent(found ? found : any);
+}
+
 Top newTop(unsigned long xid, int x, int y, int w, int h, bool bypassWm, bool usePosition)
 {
     TopWindow* t = new TopWindow(xid, bypassWm);
+    t->asked_ = QPoint(x, y);
+    t->usePosition_ = usePosition;
+    t->frameAt_ = usePosition && !bypassWm && y >= 0 && y < 30;
     t->surf_ = static_cast<Surf*>(newSurface(w, h, 24));
     scene::plain(static_cast<Surface>(t->surf_));   // [patched] 0.37.35.17: its views have scenes, not the window
-    if (usePosition)
+    // [patched] 0.39.18, requested by Forrest Cowcat: a window at the screen's top edge (Consed's main window asks for 0, 0): its frame
+    // goes there, as window managers do it (ICCCM 4.1.2.3, NorthWestGravity), or its title bar would be above the screen
+    if (t->frameAt_) {
+        t->resize(w, h);
+        t->setFramePosition(QPoint(x, y));
+    } else if (usePosition)
         t->setGeometry(x, y, w, h);
     else
         t->resize(w, h);
@@ -483,7 +562,21 @@ void freeTop(Top t)
 
 Surface topSurface(Top t) { return static_cast<TopWindow*>(t)->surf_; }
 void beforeWidgets() {}   // [patched] 0.37.42.00
-void showTop(Top t, bool show) { static_cast<TopWindow*>(t)->setVisible(show); }
+void showTop(Top t, bool show)
+{
+    TopWindow* w = static_cast<TopWindow*>(t);
+    if (show && w->bypass_ && onWayland()) {   // [patched] 0.39.18
+        const QRect g = w->geometry();
+        if (g.right() < 0 || g.bottom() < 0)
+            return;   // hidden beyond the screen's edge (Motif's own at -100, -100): Wayland has no such place
+        w->findOwner();
+    }
+    if (show && w->frameAt_ && !w->shownAt_.isValid())
+        w->shownAt_.start();   // [patched] 0.39.19: see frameCheck
+    w->setVisible(show);
+    if (show)
+        w->frameCheck();
+}
 void titleColors(bool dark, uint32_t caption, uint32_t text)   // [patched] 0.37.35.20
 {
 #ifdef _WIN32
@@ -497,7 +590,22 @@ void titleColors(bool dark, uint32_t caption, uint32_t text)   // [patched] 0.37
 #endif
 }
 void setTopTitle(Top t, const char* utf8) { static_cast<TopWindow*>(t)->setTitle(QString::fromUtf8(utf8)); }
-void setTopGeometry(Top t, int x, int y, int w, int h) { static_cast<TopWindow*>(t)->setGeometry(x, y, w, h); }
+// [patched] 0.39.18, requested by Forrest Cowcat: as the Win32 backend since 0.37.21: a window the window manager placed keeps its place
+// when the X side only resizes it (Xt's shells do so with the 0, 0 they had: the title bar was above the screen's top edge)
+void setTopGeometry(Top t, int x, int y, int w, int h)
+{
+    TopWindow* tw = static_cast<TopWindow*>(t);
+    const bool again = QPoint(x, y) == tw->asked_;
+    tw->asked_ = QPoint(x, y);
+    if (again && tw->frameAt_) {   // the place newTop gave its frame
+        tw->resize(w, h);   // [patched] 0.39.19: only its size (one request; and where the user moved it, it stays)
+    } else if (again && !tw->usePosition_) {
+        tw->resize(w, h);
+    } else {
+        tw->frameAt_ = false;
+        tw->setGeometry(x, y, w, h);
+    }
+}
 // [patched] 0.37.35.08, requested by Forrest Cowcat: the graphics options
 void graphicsFrame(Top t)
 {
@@ -511,6 +619,39 @@ void graphicsFloat(Top t, cowkit::graphics::View* v, bool on, int x, int y)
         g->openFloat(v, x, y);
     else
         g->closeFloat(v);
+}
+
+// [patched] 0.39.16, requested by Forrest Cowcat
+int topState(Top t, int want)
+{
+    TopWindow* w = static_cast<TopWindow*>(t);
+    if (want == 1)
+        w->showMinimized();
+    else if (want == 2)
+        w->showMaximized();
+    else if (want == 0)
+        w->showNormal();
+    const auto s = w->windowStates();
+    return (s & Qt::WindowMinimized) ? 1 : (s & Qt::WindowMaximized) ? 2 : 0;
+}
+
+// [patched] 0.39.18, requested by Forrest Cowcat
+void setTopOwner(Top t, Top owner)
+{
+    TopWindow* w = static_cast<TopWindow*>(t);
+    w->setTransientParent(static_cast<TopWindow*>(owner));
+    // (Qt tells the window manager only for its dialogs; the buttons in the title bar stay)
+    const Qt::WindowType kind = owner ? Qt::Dialog : Qt::Window;
+    if (w->type() != kind)
+        w->setFlags(kind | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+}
+
+bool placesUnknown() { return onWayland(); }
+
+void setTopIcon(Top t, int w, int h, const uint32_t* argb)
+{
+    const QImage i(reinterpret_cast<const uchar*>(argb), w, h, w * 4, QImage::Format_ARGB32);
+    static_cast<TopWindow*>(t)->setIcon(QIcon(QPixmap::fromImage(i)));
 }
 
 void raiseTop(Top t)
@@ -545,7 +686,7 @@ void setTopCursor(Top t, int glyph)
 // under the pointer from the screen position, so where Qt sends the event does not matter
 void grabPointer(Top t)
 {
-    if (!platformGrabs())
+    if (!platformGrabs() || onWayland())   // ([patched] 0.39.18: Wayland has none; while a button is down the mouse is the window's anyway)
         return;
     TopWindow* tw = static_cast<TopWindow*>(t);
     if (pointerGrabber && pointerGrabber != tw)

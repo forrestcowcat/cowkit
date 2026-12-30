@@ -26,7 +26,7 @@
 
 #include <QFile>
 #include <QImage>
-#include <rhi/qrhi.h>
+#include "qrhi_qt.h"   // [patched] 0.39.19: Qt 6's or Qt 5.15's
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
@@ -96,7 +96,7 @@ public:
         // what every pipeline is made for: one texture (which one is said when drawing)
         layout = rhi->newShaderResourceBindings();
         layout->setBindings({ QRhiShaderResourceBinding::sampledTexture(0, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr) });
-        return sampler->create() && layout->create();
+        return makeIt(sampler) && makeIt(layout);
     }
 
     // the binding of one texture; nullptr: no memory
@@ -104,7 +104,7 @@ public:
     {
         QRhiShaderResourceBindings* b = rhi->newShaderResourceBindings();
         b->setBindings({ QRhiShaderResourceBinding::sampledTexture(0, QRhiShaderResourceBinding::FragmentStage, t, sampler) });
-        if (b->create())
+        if (makeIt(b))
             return b;
         delete b;
         return nullptr;
@@ -117,7 +117,7 @@ public:
             if (std::max(size.width(), size.height()) > rhi->resourceLimit(QRhi::TextureSizeMax))
                 return false;
             atlas = rhi->newTexture(QRhiTexture::R8, size);
-            if (!atlas->create() || !(atlasBinding = bind(atlas))) {
+            if (!makeIt(atlas) || !(atlasBinding = bind(atlas))) {
                 delete atlas;
                 atlas = nullptr;
                 return false;
@@ -142,12 +142,16 @@ public:
             const win32rhi::Rect& r = a.added[added];
             if (r.w <= 0 || r.h <= 0)
                 continue;
-            QByteArray rows(static_cast<qsizetype>(r.w) * r.h, Qt::Uninitialized);
+            QByteArray rows(r.w * r.h, Qt::Uninitialized);
             for (int y = 0; y < r.h; ++y)
                 std::copy_n(a.texels + static_cast<size_t>(r.y + y) * static_cast<size_t>(a.w) + r.x, r.w,
                             reinterpret_cast<uint8_t*>(rows.data()) + static_cast<size_t>(y) * static_cast<size_t>(r.w));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             QRhiTextureSubresourceUploadDescription s(rows);
             s.setDataStride(static_cast<quint32>(r.w));
+#else   // (its rows are always close together)
+            QRhiTextureSubresourceUploadDescription s(rows.constData(), rows.size());
+#endif
             s.setSourceSize(QSize(r.w, r.h));
             s.setDestinationTopLeft(QPoint(r.x, r.y));
             list.append(QRhiTextureUploadEntry(0, 0, s));
@@ -172,7 +176,7 @@ public:
             return nullptr;
         Kept k;
         k.texture = rhi->newTexture(bgra ? QRhiTexture::BGRA8 : QRhiTexture::RGBA8, QSize(p.w, p.h));
-        if (!k.texture->create() || !(k.binding = bind(k.texture))) {
+        if (!makeIt(k.texture) || !(k.binding = bind(k.texture))) {
             k.clear();
             return nullptr;
         }
@@ -222,7 +226,7 @@ public:
         p->setTargetBlends({ b });
         p->setShaderResourceBindings(layout);
         p->setRenderPassDescriptor(pass);
-        if (!p->create()) {
+        if (!makeIt(p)) {
             delete p;
             return nullptr;
         }
@@ -298,7 +302,7 @@ struct Corners {
         if (bytes > room) {
             clear();
             buffer = rhi->newBuffer(QRhiBuffer::Static, QRhiBuffer::VertexBuffer, bytes + bytes / 2);
-            if (!buffer->create()) {
+            if (!makeIt(buffer)) {
                 clear();
                 return false;
             }
@@ -386,12 +390,16 @@ struct RhiDrawer::Impl {
         if (std::max(g.w, g.h) > rhi->resourceLimit(QRhi::TextureSizeMax))
             return false;
         c.one = rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget);
-        if (!c.one->create())
+        if (!makeIt(c.one))
             return false;
         QRhiColorAttachment a;
         if (samples > 1) {
-            c.many = rhi->newRenderBuffer(QRhiRenderBuffer::Color, size, samples, {}, QRhiTexture::RGBA8);
-            if (!c.many->create())
+            c.many = rhi->newRenderBuffer(QRhiRenderBuffer::Color, size, samples
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+                                          , {}, QRhiTexture::RGBA8
+#endif
+            );
+            if (!makeIt(c.many))
                 return false;
             a.setRenderBuffer(c.many);
             a.setResolveTexture(c.one);
@@ -403,7 +411,7 @@ struct RhiDrawer::Impl {
             pass = c.target->newCompatibleRenderPassDescriptor();
         c.target->setRenderPassDescriptor(pass);
         c.binding = s->bind(c.one);
-        if (!c.binding || !c.target->create())
+        if (!c.binding || !makeIt(c.target))
             return false;
         c.w = g.w;
         c.h = g.h;
@@ -494,7 +502,7 @@ bool RhiDrawer::prepare(const win32rhi::Drawn& g, QRhiTexture* onto, QRhiResourc
         if (!s.layPass)
             s.layPass = d->ontoTarget->newCompatibleRenderPassDescriptor();
         d->ontoTarget->setRenderPassDescriptor(s.layPass);
-        if (!d->ontoTarget->create()) {
+        if (!makeIt(d->ontoTarget)) {
             delete d->ontoTarget;
             d->ontoTarget = nullptr;
             return false;

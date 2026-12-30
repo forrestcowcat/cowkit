@@ -17,5 +17,11 @@
  */
 #pragma once
 #include "windows.h"
+#if defined(_WIN32) && defined(__cplusplus)
+extern "C" {
+#endif
 // CowKit 0.39.10: YOURS draws its controls itself
 HRESULT SetWindowTheme(HWND, LPCWSTR, LPCWSTR); // user32/scroll.cpp: DarkMode_...: dark scroll bars (0.39.12)
+#if defined(_WIN32) && defined(__cplusplus)
+}
+#endif

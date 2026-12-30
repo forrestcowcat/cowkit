@@ -2,7 +2,7 @@
 >
 > The former main README, with only its links and the download folder's path changed, mostly in Chinese. Start with [README.md](../README.md).
 
-# CowKit — the Cowcat SDK（猫包）0.39.08
+# CowKit — the Cowcat SDK（猫包）0.39.19
 
 ![CowKit](logo/svg/cowkit_logo.svg)
 
@@ -25,7 +25,7 @@ Collected while porting real applications to Qt 6 (the first one: Vital, from JU
 
 ## 目录（0.16.0 起按来源分）
 ```
-cowkit_0.39.08/
+cowkit_0.39.19/
   cowkit_juce/                  JUCE 有、Qt 没有的（cowkit::juce），子目录照 JUCE 的模块和文件夹
     juce_core/                    containers/ListenerList、files/FileFunctions_qt、misc/Result_qt、text/NaturalStringCompare、text/StringFunctions_qt、threads/Process_qt、zip/ZipFile_qt
     juce_events/                  messages/Basics_qt
@@ -311,7 +311,7 @@ set(COWKIT_ORIGINALS_SLOTS ON CACHE BOOL "" FORCE)   # 要 cowkit_originals/slot
 set(COWKIT_POSIX ON CACHE BOOL "" FORCE)        # 要 cowkit_posix 时
 set(COWKIT_POSIX_MSVC_HEADERS ON CACHE BOOL "" FORCE)   # MSVC 下要 unistd.h 等和强制的 msvcPosix.h 时
 set(COWKIT_WIN32 ON CACHE BOOL "" FORCE)        # 要 cowkit_win32 时（Windows；库 cowkit_win32_qt）
-add_subdirectory(third_party/cowkit_0.39.08)
+add_subdirectory(third_party/cowkit_0.39.19)
 target_link_libraries(音频的目标 PRIVATE cowkit_juce)              # 只用标准库
 target_link_libraries(界面的目标 PRIVATE cowkit_juce_qt cowkit_originals)
 ```
@@ -346,7 +346,7 @@ CMake 开关：
 ### XP / Vista：MSVC 编的 xpthunk（0.16.16 起）
 给 Qt 6 的 XP 版（32 位）和 Vista 版（64 位，Vista / 7 都能跑）用。在 VS 的 **x86 Native Tools Command Prompt**（XP）或 **x64 Native Tools Command Prompt**（Vista）里：
 ```bat
-cd /d G:\dev\cowkit_0.39.08\cowkit_win32\xpthunk\msvc
+cd /d G:\dev\cowkit_0.39.19\cowkit_win32\xpthunk\msvc
 build_msvc.bat
 ```
 它编出 `x86\xpthunk_msvc.lib`（或 `x64\`）和两个测试程序，每个测试跑两遍（系统自己的函数、`COWKIT_XPTHUNK_FALLBACK=1` 时猫包的替代），最后说 `all six test runs: all ok`（0.23.6 起还编 `versionhelpers_sp.lib` 和它的两个入口测试程序，跑完共六次）。日志在同一个文件夹：`build.log`（所有编译信息，警告不藏）、`tests.log`、`imports.txt`（`dumpbin /imports`：MSVC 的静态运行库导入了什么，XP 上缺不缺，要拿它查）。
@@ -370,7 +370,7 @@ set(COWKIT_JUCE OFF CACHE BOOL "" FORCE)
 set(COWKIT_X11 ON CACHE BOOL "" FORCE)
 set(COWKIT_X11_LIBX11_DIR ${CMAKE_SOURCE_DIR}/third_party/x11 CACHE PATH "" FORCE)
 set(COWKIT_X11_TESTS ON CACHE BOOL "" FORCE)
-add_subdirectory(third_party/cowkit_0.39.08 cowkit)
+add_subdirectory(third_party/cowkit_0.39.19 cowkit)
 add_library(X11 ALIAS cowkit_x11)                       # Xt、Motif、Consed 照旧链 X11
 add_library(Xext ALIAS cowkit_x11_xext)
 add_library(cowkit_posix_compat ALIAS cowkit_posix_prelude)
@@ -397,8 +397,8 @@ add_library(cowkit_posix_compat ALIAS cowkit_posix_prelude)
 set DL=D:\BaiduNetdiskDownload
 G:
 cd \dev
-tar -xzf "%DL%\cowkit_0.39.08.tar.gz"
-cd cowkit_0.39.08
+tar -xzf "%DL%\cowkit_0.39.19.tar.gz"
+cd cowkit_0.39.19
 cmake -S . -B build_x11 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.12.0\msvc2022_64 -DCOWKIT_JUCE=OFF -DCOWKIT_QT=OFF -DCOWKIT_ORIGINALS=OFF -DCOWKIT_MOTIF=OFF -DCOWKIT_POSIX=OFF -DCOWKIT_WIN32=OFF -DCOWKIT_BUILD_TESTS=OFF -DCOWKIT_JUCE_AUDIO_DEVICES=OFF -DCOWKIT_X11=ON -DCOWKIT_X11_LIBX11_DIR=G:/dev/consed29_motif_qt3b_m6_05/third_party/x11 -DCOWKIT_X11_DATA_DIR=G:/dev/consed29_motif_qt3b_m6_05 > configure_x11.log 2>&1
 cmake --build build_x11 -- -k 0 > build_x11.log 2>&1
 findstr /c:"error C" /c:"error LNK" /c:"FAILED:" /c:"header rule" build_x11.log
@@ -424,8 +424,8 @@ $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64|mingw|cy
 New-Item -ItemType Directory -Force C:\dev\logs | Out-Null
 Set-Location C:\dev
 Copy-Item (Get-ChildItem $env:USERPROFILE\Downloads\cowkit_*.tar.gz | Sort-Object LastWriteTime | Select-Object -Last 1).FullName C:\dev\
-tar -xzf D:\BaiduNetdiskDownload\cowkit_0.39.08.tar.gz -C G:\dev
-Set-Location G:\dev\cowkit_0.39.08
+tar -xzf D:\BaiduNetdiskDownload\cowkit_0.39.19.tar.gz -C G:\dev
+Set-Location G:\dev\cowkit_0.39.19
 cmd /c "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.12.0\msvc2022_64 -DCMAKE_IGNORE_PREFIX_PATH=C:/msys64;C:/msys64/mingw64;C:/msys64/ucrt64;C:/msys64/usr 2>&1" | Tee-Object -FilePath C:\dev\logs\cowkit-0.37.23-configure.log
 cmd /c "cmake --build build 2>&1" | Tee-Object -FilePath C:\dev\logs\cowkit-0.37.23-build.log
 (Select-String -Path C:\dev\logs\cowkit-0.37.23-build.log -Pattern 'warning (C|LNK|D)\d').Count

@@ -30,6 +30,7 @@
 #include "../include/cowkit_x11.h"
 
 #include <chrono>
+#include <string>
 #include <vector>
 
 // (0.37.5) the test driver's hook, called from the wait below (include/cowkit_x11.h)
@@ -39,6 +40,35 @@ void* testHookClosure = nullptr;
 int testHookInterval = 300;
 std::chrono::steady_clock::time_point testHookNext;
 bool testHookRunning = false;
+}
+
+// [patched] 0.39.16, requested by Forrest Cowcat
+extern "C" void CowkitX11Wake(void)
+{
+    cowx11::be::wake();
+}
+
+double cowx11::be::wantedScale = 0.0;
+extern "C" void CowkitX11SetScale(double scale)
+{
+    cowx11::be::wantedScale = scale >= 0.5 && scale <= 8.0 ? scale : 0.0;
+}
+
+extern "C" int CowkitX11WindowState(unsigned long window, const char* what)
+{
+    cowx11::Win* w = cowx11::win(window);
+    if (!w || !w->top)
+        return 0;
+    const std::string s = what ? what : "";
+    if (s == "raise") {
+        if (cowx11::be::topState(w->top, -1) == 1)
+            cowx11::be::topState(w->top, 0);
+        cowx11::be::raiseTop(w->top);
+        if (!w->overrideRedirect)
+            cowx11::be::activateTop(w->top);
+        return cowx11::be::topState(w->top, -1);
+    }
+    return cowx11::be::topState(w->top, s == "minimize" ? 1 : s == "maximize" ? 2 : s == "restore" ? 0 : -1);
 }
 
 extern "C" const char* CowkitX11PresentInfo(void)

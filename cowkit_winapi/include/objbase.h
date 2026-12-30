@@ -50,14 +50,14 @@ struct IMalloc : IUnknown {
 #define CLSCTX_INPROC_SERVER 1
 #define CLSCTX_ALL 23
 enum { COINIT_MULTITHREADED = 0, COINIT_APARTMENTTHREADED = 2 };
-HRESULT CoInitialize(LPVOID);
-HRESULT CoInitializeEx(LPVOID, DWORD);
-void CoUninitialize();
-HRESULT CoCreateInstance(REFCLSID, IUnknown *, DWORD, REFIID, LPVOID *);
+YOURS_C HRESULT CoInitialize(LPVOID);
+YOURS_C HRESULT CoInitializeEx(LPVOID, DWORD);
+YOURS_C void CoUninitialize();
+YOURS_C HRESULT CoCreateInstance(REFCLSID, IUnknown *, DWORD, REFIID, LPVOID *);
 HRESULT CLSIDFromString(LPCOLESTR, CLSID *);
 int StringFromGUID2(REFGUID, LPOLESTR, int);
-LPVOID CoTaskMemAlloc(SIZE_T);
-void CoTaskMemFree(LPVOID);
+YOURS_C LPVOID CoTaskMemAlloc(SIZE_T);
+YOURS_C void CoTaskMemFree(LPVOID);
 // ---- CowKit 0.39.10: IID_PPV_ARGS.  An interface of ours says its number with Y_IID
 template <class T> struct YoursIid;
 #define Y_IID(T) template <> struct YoursIid<T> { static const IID &id() { return IID_##T; } };

@@ -734,6 +734,186 @@ $expected = @{
          "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
       }
    }
+   "0.39.19" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+      # pattern -> how many times it is in the build log (-1 for the configure log: see below)
+      BuildLog = [ordered]@{
+         "warning (C|LNK|D)\d"     = 0   # warnings
+         "error (C|LNK)\d|fatal error" = 0   # errors
+         "rhiHdr_qt\.cpp"          = 1   # the HDR window was built
+         "win11_qt\.cpp"           = 1   # the Windows 11 look was built
+         "MusicSlotWidget_qt\.cpp" = 1   # the slots were built
+         "shlobj_qt\.cpp"          = 1   # cowkit_win32 was built
+         "versionhelpers_sp\.cpp"  = 1   # cowkit_win32_servicepack was built (0.23.6)
+      }
+      ConfigureLog = [ordered]@{
+         "WidgetTreeInputQt left out" = 0   # WidgetTreeInputQt was built
+      }
+      # test program -> number of test classes; every class must end "0 failed"
+      Tests = [ordered]@{
+         "cowkit_juce_tests"      = 10
+         "cowkit_juce_qt_tests"   = 25
+         "cowkit_originals_tests" = 15
+         "cowkit_motif_tests"     = 11
+         "cowkit_posix_tests"     = 3
+         "cowkit_win32_tests"     = 1
+      }
+      # these run on the real "windows" platform (they open real windows), the rest offscreen
+      RealWindows = @("cowkit_win32_tests")
+      # PowerShell test scripts (tree-relative path) -> they must end "0 failed"
+      Scripts = [ordered]@{
+         "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
+      }
+   }
+   "0.39.16" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+      # pattern -> how many times it is in the build log (-1 for the configure log: see below)
+      BuildLog = [ordered]@{
+         "warning (C|LNK|D)\d"     = 0   # warnings
+         "error (C|LNK)\d|fatal error" = 0   # errors
+         "rhiHdr_qt\.cpp"          = 1   # the HDR window was built
+         "win11_qt\.cpp"           = 1   # the Windows 11 look was built
+         "MusicSlotWidget_qt\.cpp" = 1   # the slots were built
+         "shlobj_qt\.cpp"          = 1   # cowkit_win32 was built
+         "versionhelpers_sp\.cpp"  = 1   # cowkit_win32_servicepack was built (0.23.6)
+      }
+      ConfigureLog = [ordered]@{
+         "WidgetTreeInputQt left out" = 0   # WidgetTreeInputQt was built
+      }
+      # test program -> number of test classes; every class must end "0 failed"
+      Tests = [ordered]@{
+         "cowkit_juce_tests"      = 10
+         "cowkit_juce_qt_tests"   = 25
+         "cowkit_originals_tests" = 15
+         "cowkit_motif_tests"     = 11
+         "cowkit_posix_tests"     = 3
+         "cowkit_win32_tests"     = 1
+      }
+      # these run on the real "windows" platform (they open real windows), the rest offscreen
+      RealWindows = @("cowkit_win32_tests")
+      # PowerShell test scripts (tree-relative path) -> they must end "0 failed"
+      Scripts = [ordered]@{
+         "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
+      }
+   }
+   "0.39.15" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+      # pattern -> how many times it is in the build log (-1 for the configure log: see below)
+      BuildLog = [ordered]@{
+         "warning (C|LNK|D)\d"     = 0   # warnings
+         "error (C|LNK)\d|fatal error" = 0   # errors
+         "rhiHdr_qt\.cpp"          = 1   # the HDR window was built
+         "win11_qt\.cpp"           = 1   # the Windows 11 look was built
+         "MusicSlotWidget_qt\.cpp" = 1   # the slots were built
+         "shlobj_qt\.cpp"          = 1   # cowkit_win32 was built
+         "versionhelpers_sp\.cpp"  = 1   # cowkit_win32_servicepack was built (0.23.6)
+      }
+      ConfigureLog = [ordered]@{
+         "WidgetTreeInputQt left out" = 0   # WidgetTreeInputQt was built
+      }
+      # test program -> number of test classes; every class must end "0 failed"
+      Tests = [ordered]@{
+         "cowkit_juce_tests"      = 10
+         "cowkit_juce_qt_tests"   = 25
+         "cowkit_originals_tests" = 15
+         "cowkit_motif_tests"     = 11
+         "cowkit_posix_tests"     = 3
+         "cowkit_win32_tests"     = 1
+      }
+      # these run on the real "windows" platform (they open real windows), the rest offscreen
+      RealWindows = @("cowkit_win32_tests")
+      # PowerShell test scripts (tree-relative path) -> they must end "0 failed"
+      Scripts = [ordered]@{
+         "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
+      }
+   }
+   "0.39.14" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+      # pattern -> how many times it is in the build log (-1 for the configure log: see below)
+      BuildLog = [ordered]@{
+         "warning (C|LNK|D)\d"     = 0   # warnings
+         "error (C|LNK)\d|fatal error" = 0   # errors
+         "rhiHdr_qt\.cpp"          = 1   # the HDR window was built
+         "win11_qt\.cpp"           = 1   # the Windows 11 look was built
+         "MusicSlotWidget_qt\.cpp" = 1   # the slots were built
+         "shlobj_qt\.cpp"          = 1   # cowkit_win32 was built
+         "versionhelpers_sp\.cpp"  = 1   # cowkit_win32_servicepack was built (0.23.6)
+      }
+      ConfigureLog = [ordered]@{
+         "WidgetTreeInputQt left out" = 0   # WidgetTreeInputQt was built
+      }
+      # test program -> number of test classes; every class must end "0 failed"
+      Tests = [ordered]@{
+         "cowkit_juce_tests"      = 10
+         "cowkit_juce_qt_tests"   = 25
+         "cowkit_originals_tests" = 15
+         "cowkit_motif_tests"     = 11
+         "cowkit_posix_tests"     = 3
+         "cowkit_win32_tests"     = 1
+      }
+      # these run on the real "windows" platform (they open real windows), the rest offscreen
+      RealWindows = @("cowkit_win32_tests")
+      # PowerShell test scripts (tree-relative path) -> they must end "0 failed"
+      Scripts = [ordered]@{
+         "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
+      }
+   }
+   "0.39.13" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+      # pattern -> how many times it is in the build log (-1 for the configure log: see below)
+      BuildLog = [ordered]@{
+         "warning (C|LNK|D)\d"     = 0   # warnings
+         "error (C|LNK)\d|fatal error" = 0   # errors
+         "rhiHdr_qt\.cpp"          = 1   # the HDR window was built
+         "win11_qt\.cpp"           = 1   # the Windows 11 look was built
+         "MusicSlotWidget_qt\.cpp" = 1   # the slots were built
+         "shlobj_qt\.cpp"          = 1   # cowkit_win32 was built
+         "versionhelpers_sp\.cpp"  = 1   # cowkit_win32_servicepack was built (0.23.6)
+      }
+      ConfigureLog = [ordered]@{
+         "WidgetTreeInputQt left out" = 0   # WidgetTreeInputQt was built
+      }
+      # test program -> number of test classes; every class must end "0 failed"
+      Tests = [ordered]@{
+         "cowkit_juce_tests"      = 10
+         "cowkit_juce_qt_tests"   = 25
+         "cowkit_originals_tests" = 15
+         "cowkit_motif_tests"     = 11
+         "cowkit_posix_tests"     = 3
+         "cowkit_win32_tests"     = 1
+      }
+      # these run on the real "windows" platform (they open real windows), the rest offscreen
+      RealWindows = @("cowkit_win32_tests")
+      # PowerShell test scripts (tree-relative path) -> they must end "0 failed"
+      Scripts = [ordered]@{
+         "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
+      }
+   }
+   "0.40.01" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+      # pattern -> how many times it is in the build log (-1 for the configure log: see below)
+      BuildLog = [ordered]@{
+         "warning (C|LNK|D)\d"     = 0   # warnings
+         "error (C|LNK)\d|fatal error" = 0   # errors
+         "rhiHdr_qt\.cpp"          = 1   # the HDR window was built
+         "win11_qt\.cpp"           = 1   # the Windows 11 look was built
+         "MusicSlotWidget_qt\.cpp" = 1   # the slots were built
+         "shlobj_qt\.cpp"          = 1   # cowkit_win32 was built
+         "versionhelpers_sp\.cpp"  = 1   # cowkit_win32_servicepack was built (0.23.6)
+      }
+      ConfigureLog = [ordered]@{
+         "WidgetTreeInputQt left out" = 0   # WidgetTreeInputQt was built
+      }
+      # test program -> number of test classes; every class must end "0 failed"
+      Tests = [ordered]@{
+         "cowkit_juce_tests"      = 10
+         "cowkit_juce_qt_tests"   = 25
+         "cowkit_originals_tests" = 15
+         "cowkit_motif_tests"     = 11
+         "cowkit_posix_tests"     = 3
+         "cowkit_win32_tests"     = 1
+      }
+      # these run on the real "windows" platform (they open real windows), the rest offscreen
+      RealWindows = @("cowkit_win32_tests")
+      # PowerShell test scripts (tree-relative path) -> they must end "0 failed"
+      Scripts = [ordered]@{
+         "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
+      }
+   }
    "0.39.08" = @{   # 0.39.08: the same lists as 0.39.07 -- 0.39.07: the same lists as 0.39.06 (cowkit_posix/programs is not in the default build) -- 0.39.06: the same lists as 0.39.05 (LICENSE and NOTICE) -- 0.39.05: the same lists as 0.39.04 (comments in the prelude's headers) -- 0.39.04: the same lists as 0.39.03 (a smallest font size, the log file closed and in any folder) -- 0.39.03: the same as 0.39.02 -- the same as 0.39.01 (cowkit_winapi is not built on Windows; this list was cut short in 0.39.01) -- 0.39.00: the same as 0.38.00 (forward declarations of Qt classes inside QT_BEGIN_NAMESPACE) -- 0.38.00: the trunk (0.37.46.00) + the Vital line (0.37.2 - 0.37.5); 13 originals classes, as on Linux
       # pattern -> how many times it is in the build log (-1 for the configure log: see below)
       BuildLog = [ordered]@{

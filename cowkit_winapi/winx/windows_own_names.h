@@ -1,0 +1,229 @@
+/*
+ * CowKit Copyright (c) 2026 Forrest Cowcat. MIT License (see LICENSE).
+ * 兽人ID(ORCID): https://orcid.org/0000-0001-6239-5720
+ * YOURS (cowkit_winapi), requested by Forrest Cowcat. Source-level Win32 subset.
+ *
+ * 如果我是dj 你会爱我吗
+ * If I were a DJ, would you love me?
+ *
+ * @forrestcowcat | Spotify: ... | ASOT 1251: ...
+ * https://open.spotify.com/artist/3eb84Zpkfx3p3G3XPa1Gjz
+ * https://www.youtube.com/watch?v=rkD7QUqlqDw
+ * "To John Ioannidis, your code fire burns forever in this repository."
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+ * and associated documentation files, to deal in the software without restriction, subject to
+ * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ */
+// windows_own_names.h: put in front (cl /FI, gcc -include) of C or C++ files, before any header, that open windows of Windows' own in
+// a program where YOURS has the names (CowKit 0.39.17, requested by Forrest Cowcat, tier 5b: VcXsrv's X server in the same .exe).
+// Only the names change: Windows' headers then declare cowkitOwn_ShowWindow as a function of a DLL, the compiler calls it through
+// the pointer __imp_cowkitOwn_ShowWindow, and windows_own_names.cpp fills that with user32.dll's ShowWindow.  64-bit only.
+#ifndef COWKIT_WINDOWS_OWN_NAMES_H
+#define COWKIT_WINDOWS_OWN_NAMES_H
+#define AdjustWindowRect cowkitOwn_AdjustWindowRect
+#define AdjustWindowRectEx cowkitOwn_AdjustWindowRectEx
+#define AppendMenuW cowkitOwn_AppendMenuW
+#define BeginDeferWindowPos cowkitOwn_BeginDeferWindowPos
+#define BeginPaint cowkitOwn_BeginPaint
+#define BringWindowToTop cowkitOwn_BringWindowToTop
+#define CallNextHookEx cowkitOwn_CallNextHookEx
+#define CallWindowProcW cowkitOwn_CallWindowProcW
+#define ChangeDisplaySettingsExW cowkitOwn_ChangeDisplaySettingsExW
+#define CheckDlgButton cowkitOwn_CheckDlgButton
+#define CheckMenuItem cowkitOwn_CheckMenuItem
+#define CheckMenuRadioItem cowkitOwn_CheckMenuRadioItem
+#define CheckRadioButton cowkitOwn_CheckRadioButton
+#define ChildWindowFromPointEx cowkitOwn_ChildWindowFromPointEx
+#define ClientToScreen cowkitOwn_ClientToScreen
+#define ClipCursor cowkitOwn_ClipCursor
+#define CopyAcceleratorTableW cowkitOwn_CopyAcceleratorTableW
+#define CreateAcceleratorTableW cowkitOwn_CreateAcceleratorTableW
+#define CreateDialogIndirectParamW cowkitOwn_CreateDialogIndirectParamW
+#define CreateDialogParamW cowkitOwn_CreateDialogParamW
+#define CreateMenu cowkitOwn_CreateMenu
+#define CreatePopupMenu cowkitOwn_CreatePopupMenu
+#define CreateWindowExW cowkitOwn_CreateWindowExW
+#define DefDlgProcW cowkitOwn_DefDlgProcW
+#define DefWindowProcW cowkitOwn_DefWindowProcW
+#define DeferWindowPos cowkitOwn_DeferWindowPos
+#define DeleteMenu cowkitOwn_DeleteMenu
+#define DestroyAcceleratorTable cowkitOwn_DestroyAcceleratorTable
+#define DestroyMenu cowkitOwn_DestroyMenu
+#define DestroyWindow cowkitOwn_DestroyWindow
+#define DialogBoxIndirectParamW cowkitOwn_DialogBoxIndirectParamW
+#define DialogBoxParamW cowkitOwn_DialogBoxParamW
+#define DispatchMessageW cowkitOwn_DispatchMessageW
+#define DrawEdge cowkitOwn_DrawEdge
+#define DrawFocusRect cowkitOwn_DrawFocusRect
+#define DrawMenuBar cowkitOwn_DrawMenuBar
+#define EnableMenuItem cowkitOwn_EnableMenuItem
+#define EnableWindow cowkitOwn_EnableWindow
+#define EndDeferWindowPos cowkitOwn_EndDeferWindowPos
+#define EndDialog cowkitOwn_EndDialog
+#define EndMenu cowkitOwn_EndMenu
+#define EndPaint cowkitOwn_EndPaint
+#define EnumChildWindows cowkitOwn_EnumChildWindows
+#define EnumDisplayDevicesW cowkitOwn_EnumDisplayDevicesW
+#define EnumDisplaySettingsW cowkitOwn_EnumDisplaySettingsW
+#define EnumThreadWindows cowkitOwn_EnumThreadWindows
+#define EqualRect cowkitOwn_EqualRect
+#define ExtSelectClipRgn cowkitOwn_ExtSelectClipRgn
+#define FindWindowW cowkitOwn_FindWindowW
+#define GetActiveWindow cowkitOwn_GetActiveWindow
+#define GetAncestor cowkitOwn_GetAncestor
+#define GetAsyncKeyState cowkitOwn_GetAsyncKeyState
+#define GetCapture cowkitOwn_GetCapture
+#define GetClassInfoExW cowkitOwn_GetClassInfoExW
+#define GetClassInfoW cowkitOwn_GetClassInfoW
+#define GetClassNameW cowkitOwn_GetClassNameW
+#define GetClientRect cowkitOwn_GetClientRect
+#define GetClipRgn cowkitOwn_GetClipRgn
+#define GetCursor cowkitOwn_GetCursor
+#define GetCursorPos cowkitOwn_GetCursorPos
+#define GetDC cowkitOwn_GetDC
+#define GetDesktopWindow cowkitOwn_GetDesktopWindow
+#define GetDlgCtrlID cowkitOwn_GetDlgCtrlID
+#define GetDlgItem cowkitOwn_GetDlgItem
+#define GetDlgItemInt cowkitOwn_GetDlgItemInt
+#define GetDlgItemTextW cowkitOwn_GetDlgItemTextW
+#define GetDoubleClickTime cowkitOwn_GetDoubleClickTime
+#define GetFocus cowkitOwn_GetFocus
+#define GetForegroundWindow cowkitOwn_GetForegroundWindow
+#define GetKeyNameTextW cowkitOwn_GetKeyNameTextW
+#define GetKeyState cowkitOwn_GetKeyState
+#define GetKeyboardState cowkitOwn_GetKeyboardState
+#define GetLastActivePopup cowkitOwn_GetLastActivePopup
+#define GetMenu cowkitOwn_GetMenu
+#define GetMenuBarInfo cowkitOwn_GetMenuBarInfo
+#define GetMenuDefaultItem cowkitOwn_GetMenuDefaultItem
+#define GetMenuInfo cowkitOwn_GetMenuInfo
+#define GetMenuItemCount cowkitOwn_GetMenuItemCount
+#define GetMenuItemID cowkitOwn_GetMenuItemID
+#define GetMenuItemInfoW cowkitOwn_GetMenuItemInfoW
+#define GetMenuItemRect cowkitOwn_GetMenuItemRect
+#define GetMenuState cowkitOwn_GetMenuState
+#define GetMenuStringW cowkitOwn_GetMenuStringW
+#define GetMessageTime cowkitOwn_GetMessageTime
+#define GetMessageW cowkitOwn_GetMessageW
+#define GetMonitorInfoW cowkitOwn_GetMonitorInfoW
+#define GetNextDlgTabItem cowkitOwn_GetNextDlgTabItem
+#define GetParent cowkitOwn_GetParent
+#define GetPropW cowkitOwn_GetPropW
+#define GetScrollBarInfo cowkitOwn_GetScrollBarInfo
+#define GetScrollInfo cowkitOwn_GetScrollInfo
+#define GetScrollPos cowkitOwn_GetScrollPos
+#define GetSubMenu cowkitOwn_GetSubMenu
+#define GetSystemMetrics cowkitOwn_GetSystemMetrics
+#define GetTopWindow cowkitOwn_GetTopWindow
+#define GetViewportOrgEx cowkitOwn_GetViewportOrgEx
+#define GetWindow cowkitOwn_GetWindow
+#define GetWindowDC cowkitOwn_GetWindowDC
+#define GetWindowLongPtrW cowkitOwn_GetWindowLongPtrW
+#define GetWindowLongW cowkitOwn_GetWindowLongW
+#define GetWindowPlacement cowkitOwn_GetWindowPlacement
+#define GetWindowRect cowkitOwn_GetWindowRect
+#define GetWindowTextA cowkitOwn_GetWindowTextA
+#define GetWindowTextLengthA cowkitOwn_GetWindowTextLengthA
+#define GetWindowTextLengthW cowkitOwn_GetWindowTextLengthW
+#define GetWindowTextW cowkitOwn_GetWindowTextW
+#define GetWindowThreadProcessId cowkitOwn_GetWindowThreadProcessId
+#define InflateRect cowkitOwn_InflateRect
+#define InsertMenuItemW cowkitOwn_InsertMenuItemW
+#define InsertMenuW cowkitOwn_InsertMenuW
+#define IntersectRect cowkitOwn_IntersectRect
+#define InvalidateRect cowkitOwn_InvalidateRect
+#define IsChild cowkitOwn_IsChild
+#define IsDialogMessageW cowkitOwn_IsDialogMessageW
+#define IsDlgButtonChecked cowkitOwn_IsDlgButtonChecked
+#define IsIconic cowkitOwn_IsIconic
+#define IsMenu cowkitOwn_IsMenu
+#define IsRectEmpty cowkitOwn_IsRectEmpty
+#define IsWindow cowkitOwn_IsWindow
+#define IsWindowEnabled cowkitOwn_IsWindowEnabled
+#define IsWindowVisible cowkitOwn_IsWindowVisible
+#define IsZoomed cowkitOwn_IsZoomed
+#define KillTimer cowkitOwn_KillTimer
+#define LoadAcceleratorsW cowkitOwn_LoadAcceleratorsW
+#define LoadMenuW cowkitOwn_LoadMenuW
+#define LockWindowUpdate cowkitOwn_LockWindowUpdate
+#define MapDialogRect cowkitOwn_MapDialogRect
+#define MapVirtualKeyW cowkitOwn_MapVirtualKeyW
+#define MapWindowPoints cowkitOwn_MapWindowPoints
+#define MessageBeep cowkitOwn_MessageBeep
+#define MessageBoxA cowkitOwn_MessageBoxA
+#define MessageBoxW cowkitOwn_MessageBoxW
+#define ModifyMenuW cowkitOwn_ModifyMenuW
+#define MonitorFromPoint cowkitOwn_MonitorFromPoint
+#define MonitorFromRect cowkitOwn_MonitorFromRect
+#define MonitorFromWindow cowkitOwn_MonitorFromWindow
+#define MoveWindow cowkitOwn_MoveWindow
+#define MsgWaitForMultipleObjects cowkitOwn_MsgWaitForMultipleObjects
+#define OffsetRect cowkitOwn_OffsetRect
+#define OpenClipboard cowkitOwn_OpenClipboard
+#define PeekMessageW cowkitOwn_PeekMessageW
+#define PostMessageW cowkitOwn_PostMessageW
+#define PostQuitMessage cowkitOwn_PostQuitMessage
+#define PrintWindow cowkitOwn_PrintWindow
+#define PtInRect cowkitOwn_PtInRect
+#define RedrawWindow cowkitOwn_RedrawWindow
+#define RegisterClassExW cowkitOwn_RegisterClassExW
+#define RegisterClassW cowkitOwn_RegisterClassW
+#define RegisterWindowMessageW cowkitOwn_RegisterWindowMessageW
+#define ReleaseCapture cowkitOwn_ReleaseCapture
+#define ReleaseDC cowkitOwn_ReleaseDC
+#define RemoveMenu cowkitOwn_RemoveMenu
+#define RemovePropW cowkitOwn_RemovePropW
+#define ScreenToClient cowkitOwn_ScreenToClient
+#define ScrollWindowEx cowkitOwn_ScrollWindowEx
+#define SelectClipRgn cowkitOwn_SelectClipRgn
+#define SendDlgItemMessageW cowkitOwn_SendDlgItemMessageW
+#define SendInput cowkitOwn_SendInput
+#define SendMessageW cowkitOwn_SendMessageW
+#define SetActiveWindow cowkitOwn_SetActiveWindow
+#define SetCapture cowkitOwn_SetCapture
+#define SetCursor cowkitOwn_SetCursor
+#define SetCursorPos cowkitOwn_SetCursorPos
+#define SetDlgItemInt cowkitOwn_SetDlgItemInt
+#define SetDlgItemTextW cowkitOwn_SetDlgItemTextW
+#define SetFocus cowkitOwn_SetFocus
+#define SetForegroundWindow cowkitOwn_SetForegroundWindow
+#define SetLayeredWindowAttributes cowkitOwn_SetLayeredWindowAttributes
+#define SetMenu cowkitOwn_SetMenu
+#define SetMenuDefaultItem cowkitOwn_SetMenuDefaultItem
+#define SetMenuInfo cowkitOwn_SetMenuInfo
+#define SetMenuItemInfoW cowkitOwn_SetMenuItemInfoW
+#define SetPropW cowkitOwn_SetPropW
+#define SetRect cowkitOwn_SetRect
+#define SetRectEmpty cowkitOwn_SetRectEmpty
+#define SetScrollInfo cowkitOwn_SetScrollInfo
+#define SetScrollPos cowkitOwn_SetScrollPos
+#define SetTimer cowkitOwn_SetTimer
+#define SetViewportOrgEx cowkitOwn_SetViewportOrgEx
+#define SetWinEventHook cowkitOwn_SetWinEventHook
+#define SetWindowLongPtrW cowkitOwn_SetWindowLongPtrW
+#define SetWindowLongW cowkitOwn_SetWindowLongW
+#define SetWindowPlacement cowkitOwn_SetWindowPlacement
+#define SetWindowPos cowkitOwn_SetWindowPos
+#define SetWindowTextA cowkitOwn_SetWindowTextA
+#define SetWindowTextW cowkitOwn_SetWindowTextW
+#define SetWindowsHookExW cowkitOwn_SetWindowsHookExW
+#define ShowCursor cowkitOwn_ShowCursor
+#define ShowScrollBar cowkitOwn_ShowScrollBar
+#define ShowWindow cowkitOwn_ShowWindow
+#define SystemParametersInfoW cowkitOwn_SystemParametersInfoW
+#define TrackMouseEvent cowkitOwn_TrackMouseEvent
+#define TrackPopupMenu cowkitOwn_TrackPopupMenu
+#define TrackPopupMenuEx cowkitOwn_TrackPopupMenuEx
+#define TranslateAcceleratorW cowkitOwn_TranslateAcceleratorW
+#define TranslateMessage cowkitOwn_TranslateMessage
+#define UnhookWinEvent cowkitOwn_UnhookWinEvent
+#define UnhookWindowsHookEx cowkitOwn_UnhookWindowsHookEx
+#define UnionRect cowkitOwn_UnionRect
+#define UnregisterClassW cowkitOwn_UnregisterClassW
+#define UpdateLayeredWindow cowkitOwn_UpdateLayeredWindow
+#define UpdateWindow cowkitOwn_UpdateWindow
+#define ValidateRect cowkitOwn_ValidateRect
+#define WaitMessage cowkitOwn_WaitMessage
+#define WindowFromPoint cowkitOwn_WindowFromPoint
+#endif

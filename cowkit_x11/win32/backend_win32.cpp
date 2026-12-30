@@ -33,14 +33,18 @@
 // It does what qt/backend_qt.cpp does, function for function, the Win32 way; where the two differ it
 // says so.  Only Windows headers here (no Qt, no X: cowkit_x11/check_headers.cmake).
 //
-// Coordinates: X sees logical pixels, as on the Qt backend.  The program is per-monitor DPI aware
-// (Qt's QGuiApplication sets that for the process), so this file scales by the system DPI itself:
-// one factor for the whole screen (dpi / 96), X pixel -> screen pixel nearest-neighbour, as the QRhi
-// presenter does.  NOT PORTED YET: monitors with different DPI (windows keep the system factor).
+// Coordinates: X sees logical pixels, as on the Qt backend.  This file scales by the system DPI itself:
+// one factor for the whole screen (dpi / 96), X pixel -> screen pixel: at 200% each 2 x 2; at 125%, 150% ...
+// ([patched] 0.39.14, requested by Forrest Cowcat) by core/enlarge.h, every stroke equally wide (was nearest neighbour).
+// ([patched] 0.39.14, requested by Forrest Cowcat) For that the process has to say that it knows about DPI (makeDpiAware).  Until
+// 0.39.13 it did so only where Qt drew: with GDI alone Windows told it 96 and enlarged the window itself, blurred.
+// NOT PORTED YET: monitors with different DPI (windows keep the system factor; Windows enlarges or shrinks
+// them on the others).
 // Calls Windows added after XP (GetDpiForSystem, AddClipboardFormatListener ...) are looked up at
 // run time, so the same code can later run on XP (it then has 96 dpi and no clipboard notices).
 #include "../core/backend.h"
 #include "../core/backend_draw.h"
+#include "../core/enlarge.h"   // [patched] 0.39.14, requested by Forrest Cowcat
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -114,6 +118,7 @@ struct Win {
     std::vector<Float> floats;
     bool laid = false;           // the last present had them on it
     bool frame = false;          // one of them changed: present although X drew nothing
+    Enlarger enlarger;           // [patched] 0.39.14, requested by Forrest Cowcat: the picture at 125%, 150% ...
 #ifdef COWKIT_X11_WIN32RHI
     // [patched] 0.37.18 (tier 3a-R2), requested by Forrest Cowcat: presented through Win32RHI (when it runs)
     win32rhi::Presenter* pres = nullptr;
@@ -172,6 +177,31 @@ UINT systemDpi()
     if (dc)
         ReleaseDC(nullptr, dc);
     return dpi > 0 ? (UINT)dpi : 96;
+}
+
+// [patched] 0.39.14, requested by Forrest Cowcat: "I know about DPI", system-wide (one factor, as this file scales).  Windows 10
+// 1607 on, else Vista's; before Vista there is nothing to say.  Refused where the program or its manifest said it
+// already, or has a window: then that stays, and systemDpi() is what goes with it.  COWKIT_X11_DPI=off: not said
+void makeDpiAware()
+{
+    const char* e = std::getenv("COWKIT_X11_DPI");
+    if (wantedScale > 0.0 || (e && !std::strcmp(e, "off")))   // [patched] 0.39.16
+        return;
+    typedef BOOL(WINAPI * SetContextFn)(HANDLE);
+    if (SetContextFn f = winApi<SetContextFn>("user32.dll", "SetProcessDpiAwarenessContext"))
+        if (f(reinterpret_cast<HANDLE>(static_cast<LONG_PTR>(-2))))   // DPI_AWARENESS_CONTEXT_SYSTEM_AWARE
+            return;
+    typedef BOOL(WINAPI * SetAwareFn)();
+    if (SetAwareFn f = winApi<SetAwareFn>("user32.dll", "SetProcessDPIAware"))
+        f();
+}
+
+// the screen's factor; COWKIT_X11_SCALE=1.5: that one, whatever Windows says (tests)
+double screenScale()
+{
+    const char* e = std::getenv("COWKIT_X11_SCALE");
+    const double wanted = e ? std::atof(e) : 0.0;
+    return wanted >= 0.5 && wanted <= 8.0 ? wanted : wantedScale > 0.0 ? wantedScale : systemDpi() / 96.0;
 }
 
 int toScreen(int v) { return (int)std::lround(v * scale); }
@@ -543,8 +573,11 @@ void paint(Win* w)
             bool laid = false;
             const win32rhi::Drawn* drawing = nullptr;   // [patched] 0.37.35.10: the views' shapes, for the card to draw
             gfx::GpuFrame frame;
-            gfx::setGpuCapable(w->pres->canDraw());
-            if (scene::on() && w->pres->canDraw() && !at.empty()) {
+            // [patched] 0.39.14, requested by Forrest Cowcat: at 125%, 150% ... the CPU's picture, enlarged (the card's shapes are in X
+            // pixels, and would be enlarged unevenly)
+            const bool smooth = wantsEnlarger(scale);
+            gfx::setGpuCapable(w->pres->canDraw() && !smooth);
+            if (scene::on() && w->pres->canDraw() && !smooth && !at.empty()) {
                 std::vector<const gfx::Scene*> scenes;
                 for (const gfx::Placed& p : at)
                     scenes.push_back(scene::of(w->surf, p.view, Rect{ p.at.x, p.at.y, p.at.w, p.at.h }));
@@ -591,6 +624,19 @@ void paint(Win* w)
                     nDirty = -1;       // the device still has the picture with them
                 }
             }
+            const int shownW = toScreen(b.width), shownH = toScreen(b.height);
+            if (smooth) {   // [patched] 0.39.14, requested by Forrest Cowcat: made at the screen's size, shown 1:1
+                static_assert(sizeof(be::Rect) == sizeof(win32rhi::Rect), "x, y, w, h");
+                const uint32_t* big = w->enlarger.make(b.pixels, b.width, b.height, b.stride, shownW, shownH,
+                                                       reinterpret_cast<const be::Rect*>(dirty), nDirty);
+                if (big) {
+                    b.pixels = big;
+                    b.width = b.stride = shownW;
+                    b.height = shownH;
+                    dirty = reinterpret_cast<const win32rhi::Rect*>(w->enlarger.changed().data());
+                    nDirty = w->enlarger.all() ? -1 : (int)w->enlarger.changed().size();
+                }
+            }
             win32rhi::Image img;
             img.pixels = b.pixels;
             img.width = b.width;
@@ -598,8 +644,8 @@ void paint(Win* w)
             img.stride = b.stride;
             const COLORREF bg = GetSysColor(COLOR_WINDOW);
             const uint32_t fill = ((uint32_t)GetRValue(bg) << 16) | ((uint32_t)GetGValue(bg) << 8) | GetBValue(bg);
-            r = drawing ? w->pres->presentDrawn(img, toScreen(b.width), toScreen(b.height), dirty, nDirty, fill, *drawing)
-                        : w->pres->present(img, toScreen(b.width), toScreen(b.height), dirty, nDirty, fill);
+            r = drawing ? w->pres->presentDrawn(img, shownW, shownH, dirty, nDirty, fill, *drawing)
+                        : w->pres->present(img, shownW, shownH, dirty, nDirty, fill);
             if (drawing && r == win32rhi::Result::Ok)
                 w->feeder.shown();
             ++rhiPresents;
@@ -639,6 +685,15 @@ void paint(Win* w)
         RECT c;
         GetClientRect(w->hwnd, &c);
         int dw = toScreen(b.width), dh = toScreen(b.height);
+        if (wantsEnlarger(scale) && b.pixels) {   // [patched] 0.39.14, requested by Forrest Cowcat: the part Windows asks for
+            const be::Rect part = { toX(ps.rcPaint.left) - 1, toX(ps.rcPaint.top) - 1,
+                                    toX(ps.rcPaint.right) - toX(ps.rcPaint.left) + 3, toX(ps.rcPaint.bottom) - toX(ps.rcPaint.top) + 3 };
+            if (const uint32_t* big = w->enlarger.make(b.pixels, b.width, b.height, b.stride, dw, dh, &part, laid ? -1 : 1)) {
+                b.pixels = big;
+                b.width = b.stride = dw;
+                b.height = dh;
+            }
+        }
         if (b.pixels && b.width > 0 && b.height > 0) {
             BITMAPINFO bi;
             std::memset(&bi, 0, sizeof bi);
@@ -676,6 +731,9 @@ void destroyWin(Win* w)
     w->pres = nullptr;
 #endif
     if (w->hwnd) {
+        for (Win* o : tops)   // [patched] 0.39.18, requested by Forrest Cowcat: Windows destroys owned windows with their owner; X does not
+            if (o->hwnd && GetWindow(o->hwnd, GW_OWNER) == w->hwnd)
+                SetWindowLongPtrW(o->hwnd, GWLP_HWNDPARENT, 0);
         SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, 0);   // its last messages are no longer ours
         DestroyWindow(w->hwnd);
     }
@@ -893,10 +951,11 @@ void init()
 {
     if (inited)
         return;
-    drawInit();   // Qt's application object (fonts) first: it makes the process per-monitor DPI aware
+    drawInit();   // Qt's application object (where Qt draws) first: it makes the process per-monitor DPI aware
+    makeDpiAware();   // [patched] 0.39.14, requested by Forrest Cowcat: and without Qt, this
     inst = GetModuleHandleW(nullptr);
     startTick = GetTickCount();
-    scale = systemDpi() / 96.0;
+    scale = screenScale();
     wakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
     WNDCLASSEXW wc;
@@ -1004,6 +1063,17 @@ void wait(int timeoutMs)
     pump(false);
 }
 
+// [patched] 0.39.16, requested by Forrest Cowcat
+int topState(Top t, int want)
+{
+    const HWND h = static_cast<Win*>(t)->hwnd;
+    if (!h)
+        return 0;
+    if (want >= 0)
+        ShowWindow(h, want == 1 ? SW_MINIMIZE : want == 2 ? SW_MAXIMIZE : SW_RESTORE);
+    return IsIconic(h) ? 1 : (GetWindowLongPtrW(h, GWL_STYLE) & WS_MAXIMIZE) ? 2 : 0;
+}
+
 void wake()
 {
     if (wakeEvent)
@@ -1097,6 +1167,15 @@ void titleColors(bool dark, uint32_t caption, uint32_t text)
         if (!t->bypass)
             cowkit::graphics::titleBar(t->hwnd);
 }
+
+// [patched] 0.39.18, requested by Forrest Cowcat: Windows' word for WM_TRANSIENT_FOR is the owner
+void setTopOwner(Top t, Top owner)
+{
+    SetWindowLongPtrW(static_cast<Win*>(t)->hwnd, GWLP_HWNDPARENT, (LONG_PTR)(owner ? static_cast<Win*>(owner)->hwnd : nullptr));
+}
+
+bool placesUnknown() { return false; }
+void setTopIcon(Top, int, int, const uint32_t*) {}   // the windows have the program's own icon, from its resources
 
 void setTopTitle(Top t, const char* utf8)
 {

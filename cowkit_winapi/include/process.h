@@ -16,6 +16,12 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 #pragma once
+#if defined(_MSC_VER) && !defined(__clang__)   // CowKit 0.39.15: on Windows it is the C runtime's, which <thread> and <mutex> ask for
+#include <../ucrt/process.h>
+#elif defined(_WIN32)
+#include_next <process.h>
+#else
 #include "windows.h"
 uintptr_t _beginthread(void (*)(void *), unsigned, void *);
 uintptr_t _beginthreadex(void *, unsigned, unsigned (*)(void *), void *, unsigned, unsigned *);
+#endif

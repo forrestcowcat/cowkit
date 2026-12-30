@@ -31,6 +31,7 @@
 
 #include "../core/backend.h"
 #include "surf_qt.h"
+#include "qt5or6_qt.h"   // [patched] 0.39.19
 
 #include <Qt>
 

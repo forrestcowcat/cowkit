@@ -55,6 +55,7 @@ static auto &peers(Ref w) {
 static void remove(std::vector<HWND> &v, HWND h) { v.erase(std::remove(v.begin(), v.end(), h), v.end()); }
 } // namespace yours
 using namespace yours;
+#ifndef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: Windows' own
 DWORD GetLastError() { return error; }
 void SetLastError(DWORD value) { error = value; }
 HMODULE GetModuleHandleW(LPCWSTR name) {
@@ -64,6 +65,7 @@ HMODULE GetModuleHandleW(LPCWSTR name) {
     }
     return reinterpret_cast<HMODULE>(1);
 }
+#endif
 ATOM RegisterClassExW(const WNDCLASSEXW *c) {
     registerControls();
     if (!c || c->cbSize != sizeof(*c) || !c->lpfnWndProc || !c->lpszClassName)

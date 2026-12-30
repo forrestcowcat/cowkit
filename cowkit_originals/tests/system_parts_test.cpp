@@ -22,11 +22,6 @@
 
 #include <cerrno>
 #include <fcntl.h>
-#ifdef _WIN32
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
 #include <QCursor>
 #include <QDir>
 #include <QFile>
@@ -49,6 +44,15 @@
 #include "cowkit_originals/system/UserFolders.h"
 #include "cowkit_originals/system/LocalTime.h"
 #include "cowkit_originals/system/SharedLibrary.h"
+#include "cowkit_originals/containers/IntrusiveList.h"
+#include "cowkit_originals/data/JsonTree.h"
+#include "cowkit_originals/math/Fraction.h"
+#include "cowkit_originals/math/MulDiv.h"
+#include "cowkit_originals/system/SpinLock.h"
+#include "cowkit_originals/system/Uuid.h"
+#include "cowkit_originals/system/Semaphore.h"
+#include "cowkit_originals/system/Thread.h"
+#include "cowkit_originals/system/WaitLoop.h"
 #include "cowkit_originals/text/Text.h"
 #include "cowkit_originals/text/Utf8.h"
 #include "cowkit_originals/system/KeepAwake_qt.h"
@@ -57,6 +61,13 @@
 #include "cowkit_originals/system/PenCursor_qt.h"
 
 using namespace cowkit::originals;
+
+namespace
+{
+   struct ByTime;
+   struct ByPitch;
+   struct Note : public ListHook<ByTime>, public ListHook<ByPitch> { int n = 0; };
+}
 
 class SystemPartsTest : public QObject
 {
@@ -140,6 +151,13 @@ private Q_SLOTS:
 #ifdef Q_OS_WIN
       QVERIFY( systemPenCursorQt( c ) );
       QCOMPARE( c.shape(), Qt::BitmapCursor );
+      const QImage pen = c.pixmap().toImage();
+      QVERIFY( pen.width() >= 16 && pen.height() >= 16 && pen.rect().contains( c.hotSpot() ) );
+      int nSeen = 0;   // something of it shows, and not a full square
+      for( int y = 0; y < pen.height(); ++y )
+         for( int x = 0; x < pen.width(); ++x )
+            nSeen += pen.pixelColor( x, y ).alpha() > 128 ? 1 : 0;
+      QVERIFY( nSeen > 20 && nSeen < pen.width() * pen.height() * 9 / 10 );
 #else
       QVERIFY( !systemPenCursorQt( c ) );
       QCOMPARE( c.shape(), Qt::CrossCursor );
@@ -277,9 +295,10 @@ private Q_SLOTS:
       QVERIFY( !FilePath::isSame( sFile, sDir ) );
       const int fd = FilePath::openDescriptor( sFile, O_RDONLY );
       QVERIFY( fd >= 0 );
-      char c = 0;
-      QVERIFY( ::read( fd, &c, 1 ) == 1 && c == '1' );
-      ::close( fd );
+      QFile reader;   // (not ::read / ::close: MSVC warns of the POSIX names, C4996)
+      QVERIFY( reader.open( fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle ) );
+      QCOMPARE( reader.read( 1 ), QByteArray( "1" ) );
+      reader.close();
       QCOMPARE( FilePath::openDescriptor( FilePath::join( sDir, "none" ), O_RDONLY ), -1 );
       const std::string sSub = FilePath::join( sDir, "sub" );
       QCOMPARE( FilePath::makeFolder( sSub ), 0 );
@@ -320,6 +339,130 @@ private Q_SLOTS:
       QCOMPARE( p.exitStatus(), QProcess::NormalExit );
       QCOMPARE( p.exitCode(), 7 );
       QVERIFY( p.readAllStandardOutput().contains( "written before the end" ) );
+   }
+
+   void listNumbersJson()   // 1.00.05
+   {
+      Note a, b, c;
+      a.n = 1; b.n = 2; c.n = 3;
+      IntrusiveList<Note, ListHook<ByTime>> time;
+      IntrusiveList<Note, ListHook<ByPitch>> pitch;
+      time.push_back( a ); time.push_back( c ); time.insert( time.iterator_to( c ), b );
+      pitch.push_front( a ); pitch.push_front( b ); pitch.push_front( c );
+      std::string s;
+      for ( const Note& n : time ) s += std::to_string( n.n );
+      for ( const Note& n : pitch ) s += std::to_string( n.n );
+      QCOMPARE( QString::fromStdString( s ), QString( "123321" ) );
+      time.splice( time.begin(), time, time.iterator_to( c ) );
+      QCOMPARE( time.front().n, 3 );
+      QCOMPARE( time.erase( time.begin() )->n, 1 );
+      QCOMPARE( int( time.size() ), 2 );
+      QVERIFY( static_cast<const ListHook<ByPitch>&>( c ).isInList() && !static_cast<const ListHook<ByTime>&>( c ).isInList() );
+      time.clear(); pitch.clear();
+
+      QCOMPARE( MulDiv::calculate( INT64_C( 9000000000000000000 ), 7, 9 ), INT64_C( 7000000000000000000 ) );
+      QCOMPARE( MulDiv::calculate( -7, 3, 2, 1 ), INT64_C( -11 ) );
+      QCOMPARE( MulDiv::calculate( INT64_MAX, INT64_MAX, -1 ), INT64_MIN );
+      QVERIFY( ( Fraction<int>( 1, 6 ) + Fraction<int>( -2, -3 ) ) == Fraction<int>( 5, 6 ) && Fraction<int>( 1, -3 ) < 0 );
+
+      const Uuid u = Uuid::random();
+      QVERIFY( Uuid::fromText( u.toText() ) == u && !u.isNone() && u.toText().size() == 36 && u.toText()[14] == '4' );
+      QVERIFY_THROWS_EXCEPTION( std::runtime_error, Uuid::fromText( "no" ) );
+
+      const JsonTree t = JsonTree::read( "{\"streams\":[{\"rate\":\"48000\",\"on\":true,\"x\":-1.5e1}],\"name\":\"\\u732b\\ud83d\\ude3a\"}" );
+      QCOMPARE( t.get<int>( "streams..rate" ), 48000 );
+      QVERIFY( t.get<bool>( "streams..on" ) && t.get<double>( "streams..x" ) == -15 && t.get<int>( "none", 7 ) == 7 && !t.getOptional<int>( "name" ) );
+      QCOMPARE( QString::fromStdString( t.get<std::string>( "name" ) ), QString::fromUtf8( "\xe7\x8c\xab\xf0\x9f\x98\xba" ) );
+      QVERIFY_THROWS_EXCEPTION( JsonTree::Error, JsonTree::read( "{\"a\":}" ) );
+      QVERIFY_THROWS_EXCEPTION( JsonTree::Error, JsonTree::read( std::string( 5000, '[' ) ) );
+
+      QVERIFY( ( Text::split( ",a,,b c", "," ) == std::vector<std::string> { "a", "b c" } ) );
+
+      SpinLock lock;
+      AtomicSharedPtr<int> p;
+      int count = 0;
+      std::thread other( [&] { for ( int i = 0; i < 50000; ++i ) { const std::lock_guard<SpinLock> l( lock ); ++count; p.store( std::make_shared<int>( i ) ); } } );
+      for ( int i = 0; i < 50000; ++i ) { const std::lock_guard<SpinLock> l( lock ); ++count; p.load(); }
+      other.join();
+      QCOMPARE( count, 100000 );
+      QCOMPARE( *p.load(), 49999 );
+   }
+
+   void threads()   // 1.00.07
+   {
+      Thread t;
+      QVERIFY( !t.joinable() && !t.isCaller() && t.id() == Thread::Id() && !t.join() );
+
+      Semaphore go, done;
+      std::string name;
+      bool inside = false;
+      Thread::Options o;
+      o.name = "a thread with a long name";
+      o.stackSize = 64 * 1024;
+      QVERIFY( t.start( [&] { inside = t.isCaller() && t.id() == std::this_thread::get_id(); name = Thread::name(); go.wait(); done.post(); }, o ) );
+      QVERIFY( t.joinable() && !t.isCaller() && t.id() != std::this_thread::get_id() );
+      QVERIFY( !done.tryWait() );
+      go.post();
+      QVERIFY( t.join() && inside && name == o.name && done.tryWait() && !done.tryWait() && !t.joinable() );
+
+      // left alone, it goes on
+      { Thread left; QVERIFY( left.start( [&] { go.wait(); done.post(); } ) ); }
+      go.post();
+      QVERIFY( done.wait() );
+
+      // the end of the program: asked to stop, waited for
+      Thread::Options w;
+      w.name = "watched";
+      w.watched = true;
+      std::atomic<bool> obeys { true };
+      const auto body = [&] { done.post(); while( !Thread::stopRequested() || !obeys ) std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) ); };
+      QVERIFY( t.start( body, w ) && done.wait() );
+      QVERIFY( Thread::watchedNames() == std::vector<std::string> { "watched" } && !Thread::stopRequested() );
+      QVERIFY( Thread::endOthers( 5000 ) && Thread::watchedNames().empty() && t.join() );
+      obeys = false;
+      QVERIFY( t.start( body, w ) && done.wait() && !Thread::endOthers( 20 ) );
+      obeys = true;
+      QVERIFY( Thread::endOthers( 5000 ) && t.join() );
+
+      // a real-time priority: the system may refuse it, then there is no thread
+      o.realtimePriority = Thread::highestRealtimePriority() - 20;
+      if( o.realtimePriority < Thread::lowestRealtimePriority() )
+         o.realtimePriority = 2;
+      std::atomic<int> ran { 0 };
+      const bool allowed = t.start( [&] { ++ran; }, o );
+      QCOMPARE( t.join(), allowed );
+      QCOMPARE( ran.load(), allowed ? 1 : 0 );
+   }
+
+   void waitLoop()   // 1.00.06
+   {
+      WaitLoop loop;
+      int ticks = 0, once = 0, idle = 0, rounds = 0;
+      loop.beforeWaiting( [&] { ++rounds; } );
+      loop.whenIdle( [&] { ++idle; return false; } );
+      loop.every( 1, [&] { ++once; return false; } );
+      WaitLoop::Connection far = loop.every( 100000, [&] { return true; } );
+      const auto start = std::chrono::steady_clock::now();
+      loop.every( 10, [&] { if ( ++ticks == 10 ) loop.quit(); return true; } );
+      loop.run();
+      QVERIFY( ticks == 10 && once == 1 && idle == 1 && rounds >= 10 && far.connected() );
+      QVERIFY( std::chrono::steady_clock::now() - start >= std::chrono::milliseconds( 99 ) );
+      far.disconnect();
+      QVERIFY( !far.connected() );
+
+      // ended, and something added, from another thread while it sleeps
+      std::thread other( [&] { loop.run(); } );
+      while ( !loop.isRunning() )
+         std::this_thread::yield();
+      std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
+      std::atomic<int> added { 0 };
+      loop.every( 0, [&] { ++added; return false; } );
+      for ( int i = 0; i < 400 && added == 0; ++i )
+         std::this_thread::sleep_for( std::chrono::milliseconds( 5 ) );
+      loop.quit();
+      other.join();
+      QCOMPARE( added.load(), 1 );
+      QVERIFY( !loop.isRunning() );
    }
 
    void stallIsFound()

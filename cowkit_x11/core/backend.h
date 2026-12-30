@@ -85,6 +85,7 @@ struct PaintState {
 };
 
 // --- application, screen
+extern double wantedScale;                       // [patched] 0.39.16: CowkitX11SetScale; 0: the system's
 void init();                                     // once, from XOpenDisplay
 void shutdown();                                 // XCloseDisplay: the windowing system's side goes
 void screenSize(int& w, int& h, int& mmw, int& mmh);
@@ -132,6 +133,12 @@ const char* presenterKeys();
 // false when the platform cannot grab (offscreen)
 bool grabScreen(int x, int y, int w, int h, uint32_t* out);
 void raiseTop(Top);
+// [patched] 0.39.18, requested by Forrest Cowcat: WM_TRANSIENT_FOR: the window stays above its owner (nullptr: none)
+void setTopOwner(Top, Top owner);
+// [patched] 0.39.18: true on Wayland: nobody knows where on the screen a window is, so two windows may claim the same place
+bool placesUnknown();
+void setTopIcon(Top, int w, int h, const uint32_t* argb);   // [patched] 0.39.18: _NET_WM_ICON, one of its pictures
+int topState(Top, int want);   // [patched] 0.39.16: want 0 normal, 1 minimized, 2 maximized, -1: only ask; returns what it is
 void setTopMinMax(Top, int minW, int minH, int maxW, int maxH);
 // the pointer's shape over a top-level window: an X cursor-font glyph (X11/cursorfont.h, XC_watch
 // = 150 ...), or -1 for the default arrow (3b-M3)

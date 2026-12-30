@@ -17,6 +17,9 @@
  */
 #pragma once
 #include "windows.h"
+#if defined(_WIN32) && defined(__cplusplus)
+extern "C" {
+#endif
 // CowKit 0.38.08
 struct OPENFILENAMEW {
     DWORD lStructSize;
@@ -111,4 +114,7 @@ HWND FindTextW(FINDREPLACEW *);
 #define OPENFILENAME OPENFILENAMEW
 #define GetOpenFileName GetOpenFileNameW
 #define GetSaveFileName GetSaveFileNameW
+#endif
+#if defined(_WIN32) && defined(__cplusplus)
+}
 #endif

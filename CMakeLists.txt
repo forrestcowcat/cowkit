@@ -14,7 +14,7 @@
 # "To John Ioannidis, your code fire burns forever in this repository."
 
 cmake_minimum_required(VERSION 3.21)
-project(cowkit VERSION 0.39.12 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
+project(cowkit VERSION 0.39.19 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
 
 # [patched] CowKit 0.37.40.00, requested by Forrest Cowcat (2026-12-23 16:25, the Nestopia line's fix as the rule): no file in this
 # folder may have the name of a standard C++ header, in any case.  A program has this folder on its include path;
@@ -361,6 +361,15 @@ if(COWKIT_ORIGINALS)
     cowkit_originals/system/SharedLibrary.cpp        # 1.00.04: a DLL / .so opened while the program runs (no Qt)
     cowkit_originals/text/Utf8.cpp                   # 1.00.04: UTF-8 <-> UTF-16, Latin-1, the system's encoding; case folding (no Qt)
     cowkit_originals/text/Text.cpp                   # 1.00.04: Base64, SHA-1, wildcards, file URIs, numbers with a point (no Qt)
+    cowkit_originals/containers/IntrusiveList.h      # 1.00.05: a list whose links are in its elements (header only, no Qt)
+    cowkit_originals/data/JsonTree.cpp               # 1.00.05: JSON read into a tree of texts (no Qt)
+    cowkit_originals/math/Fraction.h                 # 1.00.05: a number kept as a fraction (header only, no Qt)
+    cowkit_originals/math/MulDiv.h                   # 1.00.05: v * n / d of 64-bit numbers, the product in full (header only, no Qt)
+    cowkit_originals/system/SpinLock.cpp             # 1.00.05: a lock for a few instructions, a shared_ptr replaced under way (no Qt)
+    cowkit_originals/system/Uuid.cpp                 # 1.00.05: random identifiers and their text (no Qt)
+    cowkit_originals/system/WaitLoop.cpp             # 1.00.06: the loop of a thread that waits: timers, sockets, other threads (no Qt)
+    cowkit_originals/system/Semaphore.cpp            # 1.00.07: a counter that threads wait for (no Qt)
+    cowkit_originals/system/Thread.cpp               # 1.00.07: std::thread with a stack size, a real-time priority and a name (no Qt)
     cowkit_originals/signal/Signal_qt.h              # 1.00.02: a signal where Qt's own cannot be one (header only)
   )
   target_link_libraries(cowkit_originals PUBLIC cowkit_sound)   # 0.38.07: WasapiSink is there now, with its brothers
@@ -383,7 +392,7 @@ if(COWKIT_ORIGINALS)
   # the X server through Qt's own X11 connection, so it needs libxcb's header and library; without
   # them it is built anyway and answers "visible" (it cannot tell), as on Wayland.
   if(WIN32)
-    target_link_libraries(cowkit_originals PRIVATE dwmapi dbghelp comdlg32 user32)   # dbghelp: CrashReport (0.37.30.01); comdlg32: ColorDialog_qt, user32: KeyMessages_qt (0.37.35.02)
+    target_link_libraries(cowkit_originals PRIVATE dwmapi dbghelp comdlg32 user32 gdi32 ws2_32 shell32 advapi32 pdh)   # dbghelp: CrashReport (0.37.30.01); comdlg32: ColorDialog_qt, user32: KeyMessages_qt (0.37.35.02)
   elseif(UNIX AND NOT APPLE)
     find_path(COWKIT_XCB_INCLUDE_DIR xcb/xcb.h)
     find_library(COWKIT_XCB_LIBRARY xcb)

@@ -353,7 +353,7 @@ LRESULT treeProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &control, HDC d) {
         return 0;
     }
     case WM_SIZE: layout(w, c); return 0;
-    case WM_GETDLGCODE: return DLGC_WANTARROWS;
+    case WM_GETDLGCODE: return DLGC_WANTARROWS | DLGC_WANTCHARS;
     case WM_VSCROLL: {
         const int page = std::max(1, int(client(h).bottom) / c.tall);
         switch (LOWORD(a)) {

@@ -422,6 +422,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM b) {
     if (m == WM_NCCREATE) {
         w->control = std::make_shared<Control>();
         w->control->kind = K;
+        if constexpr (K==Kind::Table || K==Kind::Tip || K==Kind::Status || K==Kind::Tree) w->control->font = systemFont();   // comctl32's own begin with it
         if constexpr (K!=Kind::Button && K!=Kind::Label && K!=Kind::Bar && K!=Kind::Popup) return serve<K>(h,m,a,b,*w->control,nullptr);
         return TRUE;
     }

@@ -18,6 +18,9 @@
 // Windows' names over Linux's own sockets (CowKit 0.38.08).  recv, send, connect, select ... are the system's.
 #pragma once
 #include "windows.h"
+#ifdef _WIN32 // CowKit 0.39.15: Windows has its own; YOURS only passes its sockets on (winx/)
+using SOCKET = uintptr_t;
+#else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <netdb.h>
@@ -82,3 +85,4 @@ BOOL WSASetEvent(WSAEVENT);
 BOOL WSAResetEvent(WSAEVENT);
 int WSAEventSelect(SOCKET, WSAEVENT, long);
 int WSAEnumNetworkEvents(SOCKET, WSAEVENT, WSANETWORKEVENTS *);
+#endif

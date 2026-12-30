@@ -218,6 +218,60 @@ static void applyTitle(Win* w)
     }
 }
 
+// [patched] 0.39.18, requested by Forrest Cowcat: WM_TRANSIENT_FOR, as a window manager does it: a dialog stays above its window
+static void applyOwner(Win* w)
+{
+    if (!w->top || w->overrideRedirect)
+        return;
+    auto it = w->props.find(XA_WM_TRANSIENT_FOR);
+    Win* o = nullptr;
+    if (it != w->props.end() && it->second.format == 32 && it->second.nItems() >= 1)
+        o = win((XID)((const long*)it->second.data.data())[0]);
+    if (o)
+        o = topOf(o);
+    // (never in a circle)
+    for (Win* p = o; p;) {
+        if (p == w) {
+            o = nullptr;
+            break;
+        }
+        auto up = p->props.find(XA_WM_TRANSIENT_FOR);
+        Win* next = up != p->props.end() && up->second.format == 32 && up->second.nItems() >= 1
+            ? win((XID)((const long*)up->second.data.data())[0]) : nullptr;
+        next = next ? topOf(next) : nullptr;
+        p = next == p ? nullptr : next;
+    }
+    be::setTopOwner(w->top, o ? o->top : nullptr);
+}
+
+// [patched] 0.39.18, requested by Forrest Cowcat: _NET_WM_ICON: width, height, the pixels, and the next one; the largest up to 64
+static void applyIcon(Win* w)
+{
+    auto it = w->props.find(internAtom("_NET_WM_ICON", false));
+    if (!w->top || w->overrideRedirect || it == w->props.end() || it->second.format != 32)
+        return;
+    const long* d = (const long*)it->second.data.data();
+    const size_t n = it->second.nItems();
+    size_t best = 0;
+    long bestW = 0;
+    for (size_t at = 0; at + 2 < n;) {
+        const long iw = d[at], ih = d[at + 1];
+        if (iw <= 0 || ih <= 0 || iw > 4096 || ih > 4096 || (size_t)iw * (size_t)ih > n - at - 2)
+            break;
+        if (!bestW || (iw <= 64 && iw > bestW) || (bestW > 64 && iw < bestW)) {
+            best = at;
+            bestW = iw;
+        }
+        at += 2 + (size_t)iw * (size_t)ih;
+    }
+    if (!bestW)
+        return;
+    std::vector<uint32_t> px((size_t)d[best] * (size_t)d[best + 1]);
+    for (size_t k = 0; k < px.size(); ++k)
+        px[k] = (uint32_t)d[best + 2 + k];
+    be::setTopIcon(w->top, (int)d[best], (int)d[best + 1], px.data());
+}
+
 void propertyChanged(Win* w, Atom prop)
 {
     if (!isTopLevel(w) || !w->top)
@@ -226,6 +280,10 @@ void propertyChanged(Win* w, Atom prop)
         applyTitle(w);
     else if (prop == XA_WM_NORMAL_HINTS)
         applyNormalHints(w);
+    else if (prop == XA_WM_TRANSIENT_FOR)
+        applyOwner(w);
+    else if (prop == internAtom("_NET_WM_ICON", false))
+        applyIcon(w);
 }
 
 // Did the program ask for its top-level window's place (WM_NORMAL_HINTS USPosition / PPosition)?
@@ -251,6 +309,9 @@ void mapWindow(Win* w)
             w->top = be::newTop(w->id, w->x, w->y, w->w, w->h, w->overrideRedirect, hasPosition(w));
             applyTitle(w);
             applyNormalHints(w);
+            if (w->props.count(XA_WM_TRANSIENT_FOR))
+                applyOwner(w);
+            applyIcon(w);
         } else {
             be::setTopGeometry(w->top, w->x, w->y, w->w, w->h);
         }

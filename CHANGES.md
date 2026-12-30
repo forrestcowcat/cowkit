@@ -1,5 +1,164 @@
 # CowKit 改动记录
 
+## 0.39.19（2026-12-30）：MINE 也能用 Qt 5.15，RHI 一起接上；MSVC 的三处修补
+
+Requested by Forrest Cowcat（"那你把mine加上qt5 的支持吧 先拿consed29溜溜"，"qt5 现在都有rhi了 不接上mine 感觉猫生不完整"）。
+
+- **`COWKIT_QT_MAJOR=5`（新，默认 6）**：cowkit_x11 的 QT 后端用 Qt 5.15。一个程序里只有一个 Qt。只要 Qt Gui（`WIDGET` 窗口另要 Widgets）。
+- **Qt 5.15 的 QRhi**：有它的头文件就用（菲猫包补过的 5.15.2 是公开的 `QtGui/qrhi.h`；Ubuntu 装 `qtbase5-private-dev`），没有就 QPainter；`COWKIT_X11_RHI=OFF` 只要 QPainter。补过的 5.15.2 带 HDR 时，HDR 也接上。
+  - `qt/rhi_qt5/`（新）：给 Qt 5 编的着色器；Qt 6 的 `.qsb` 它读不了。
+  - NOT PORTED YET（Qt 5）：MINE 里选 Direct3D 9；Direct3D 12（Qt 5 的 QRhi 没有）；`WIDGET` 窗口的 RHI。
+- `qt/qt5or6_qt.h`、`qt/qrhi_qt.h`（新）：两个 Qt 写法不同的几处，集中放这里。
+- **标题栏顶出屏幕**：0.39.18 没修干净，Openbox 上十次里还有一两次（Qt 5、Qt 6 都会）。现在改大小只发一次请求，真顶出去了会放回来。你挪过的窗口，程序再改大小时也不会跳回原处了。
+- **MSVC**（29.4.0.127 在 Windows 上编出来的）：`core/enlarge.cpp` 的 getenv；`user32/listbox.cpp` 的一处比较；`cowkit_winapi/include/windows.h` 的 `__declspec` 只给别的编译器。
+- **查过**（Linux）：cowkit_x11 的测试：Qt 5.15.13 带 QRhi 的、`WIDGET` 的、Qt 6.12 的都过（软件 OpenGL；没有它时，两个要显卡的跳过）；`YOURS_PLATFORM=mine` 配 Qt 5 和 Qt 6 各 21 个都过，自己的代码 0 警告；Consed 29.4.0.128 的 Motif 和 Win32 界面在 Qt 5 上：X11 的 QPainter 和 QRhi、150%、Wayland；标题栏连开 40 次都在。Windows：拿补过的 Qt 5.15.2 的头文件用 MinGW-w64 编过，没有链接、没有跑。
+- **没查过**：真 Windows 上的 Qt 5；真显卡；HDR 屏幕。
+
+## 0.39.18（2026-12-30）：Linux 上 YOURS 接 MINE：不要 X server，Wayland 也行
+
+Requested by Forrest Cowcat（"Win32 → X → Win32 然后再编译成Linux版？"，2026-12-30 "不测 继续推进"）。
+
+- **`YOURS_PLATFORM=mine`（新）**：Win32 → X → Qt 6 → 桌面。以前 `xcb` 要桌面有 X server，`qt` 不经过 X。
+- **`winx/mine/xcb_names.h`（新）**：YOURS 用的 54 个 xcb 函数在 MINE 上另起名字，Windows 上也用。`xcb_on_mine.cpp` 补上属性和剪贴板那几个。
+- **cowkit_x11（MINE），Motif 程序也得好处**：
+  - 认 `WM_TRANSIENT_FOR`：对话框压在它的主人上面，不会沉下去（三个后端都有；安卓桌面的框里 NOT PORTED YET）。
+  - 认 `_NET_WM_ICON`：窗口图标（Qt 的两个后端；Win32 后端照旧用 exe 自己的图标）。
+  - **Wayland**：菜单以前成了普通窗口，抢了焦点马上就关；现在是 xdg_popup。窗口互相叠着时，点哪个就是哪个（以前按坐标猜，会猜错）。Motif 藏在屏幕外的小窗口不露面。
+  - 程序要求放在屏幕最上边的窗口，标题栏不再顶出屏幕（Qt 的两个后端；边框放在那里，跟窗口管理器一样）。只改大小时不挪位置，跟 Win32 后端 0.37.21 一样。
+- **YOURS 的图标能是 PNG 了**：`windowscodecs/pictures.cpp` 的 `pngRead`，自己写的，不靠库；8 位的，不带隔行。
+- **CMake**：`cowkit_winapi` 单独编时也能选 mine。
+- **查过**（Linux）：YOURS 的测试：mine 21 个、xcb 24 个、qt 22 个都过；winx 接 MINE（Wine）10 个过 9 个，还是 scroll_test 差 Wine 的那一条；MINE 自己的测试在 X11 和 offscreen 上都过；PNG 解码跟 Pillow 比，11 张一个像素不差，三万多次乱改的文件在 AddressSanitizer 下没出错；Consed 29.4.0.127 在 X11（100%、150%）和 Wayland（weston）上用手点过，Qt 6.4（QPainter）和 Qt 6.12（QRhi，软件 OpenGL）都试了；Motif 界面也上了 Wayland。
+- **已知**：qt 那边的 `qt_smoke`（提示条那一条）机器忙的时候偶尔不过，再跑就过：它固定等 0.75 秒。offscreen 上 `menu_test` 有一条不过：那个平台抓不了鼠标。
+- **没查过**：真 Windows；真显卡；GNOME、KDE 的 Wayland；WSLg。
+
+## 0.39.17（2026-12-30）：X server 和 YOURS 住进同一个 exe
+
+Requested by Forrest Cowcat（第五档的 5b；2026-12-30 02:39 "不测 继续推进"）。
+
+- **`cowkit_winapi/winx/windows_own_names.h`、`.cpp`（新）**：YOURS 占了 user32、gdi32 的 205 个名字；同一个 exe 里要开 Windows 自己窗口的 C 代码，编译时在前面加上这个头文件就行，源码不动。第一个用的是 VcXsrv 的 X server。
+- **`winx.cmake`**：`WINX_OWN_NAMES`、`WINX_XCB`（用程序已有的 libxcb，不再编一份）。
+- 别的没动。
+- **查过**：MinGW-w64 编，Wine 里跑：Consed 29.4.0.126 的 Win32 界面，X server 在同一个 exe 里。
+- **没查过**：真 Windows，MSVC。
+
+## 0.39.16（2026-12-30）：YOURS 接到 MINE 上，不要 X server（Win32 → X → Win32）
+
+Requested by Forrest Cowcat（第五档的 5c；2026-12-29 21:54 "先继续推进那四版"）。
+
+- **`cowkit_winapi/winx/mine/`（新）**：`xcb_on_mine.cpp`，YOURS 用到的那几十个 xcb 函数，用 MINE（cowkit_x11）的 Xlib 实现，名字跟 libxcb 一样，YOURS 的代码不用改；`windows_own.h`，同一个 exe 里 YOURS 占了 `CreateWindowExW` 这些名字，MINE 和 Win32RHI 靠它找 Windows 自己的。
+- **`winx.cmake`**：`WINX_MINE=ON`。exe 里没有 libxcb，也不开网络连接。
+- **cowkit_x11 新函数**：`CowkitX11Wake`（别的线程叫醒等待）、`CowkitX11WindowState`（提到最前、最小化、最大化、还原，或者只问）、`CowkitX11SetScale`（一个 X 像素是几个屏幕像素；只在 Win32 那条）。Qt 那条也有前两个。
+- **CMake 新开关**：`COWKIT_X11_WINDOWS_OWN`，默认关，只给上面这种程序用。
+- **查过**：MinGW-w64 编，Wine 里跑。YOURS 的小测试跟 0.39.15 一样过，scroll_test 还是差 Wine 的那一条；Consed 29.4.0.125 整个跑在上面，窗口用 Direct3D 11 显示，系统 150% 也对。Linux 上 22 个全过，MINE 的 Qt 版能编。
+- **没查过**：真 Windows，MSVC。
+- **NOT PORTED YET**：对话框"属于"哪个窗口（MINE 还不认 WM_TRANSIENT_FOR）；32 位；中文输入法。
+
+## 0.39.15（2026-12-29）：YOURS 上 Windows，窗口放到 X server 上（winx）
+
+Requested by Forrest Cowcat（"那 win32 是不也能接了xsvr了？ 没有就硬造"，"那是第五档"）。
+
+一个 Win32 程序，源码不动，在 Windows 上编成 .exe，**窗口、菜单、按钮、列表全是 X server 的**（VcXsrv、Xming，或者网络上另一台机器）。
+
+- **分工**：`user32` 管窗口的那一半和 `comctl32` 的控件用 YOURS 的（编进 exe，名字跟 Windows 的一样）；画图（GDI）、字体、图标、光标、剪贴板、注册表、文件、打开/保存/选文件夹/打印对话框，还是 Windows 自己的。
+- **`cowkit_winapi/winx/`（新）**：`winx.cmake` 给别的项目用；`CMakeLists.txt` 单独编 YOURS 自己的测试；`gdi.cpp`（窗口的 DC 是一块内存图）、`screen.cpp`（只把变了的地方送给 X server）、`windows.cpp`、`dialogs.cpp`；`include/windows_dialog.h` 给程序用：YOURS 没有名字的对话框（IFileOpenDialog 等）也能开，开着的时候 X 上的窗口照画。
+- **X server 在哪**：`YOURS_DISPLAY`，没有就看 `DISPLAY`，再没有就是 `127.0.0.1:0`。连不上会弹 Windows 的提示框说明白；`YOURS_QUIET=1` 只写到 stderr。
+- **要菲猫包**：libxcb、libXau 用 not_cowkit 0.3.x 的 `not_cowkit_qtbase/6.12.0/qxcb_windows`。只有 64 位。
+- **YOURS 本身改的**（Linux 上也有）：对话框里焦点在按钮上时，单按一个字母就行（"&Yes" 按 Y），以前要 Alt；`WM_GETDLGCODE`：列表框和树也说要字符。
+- **YOURS 的头文件**在 Windows 上：函数是 C 名字；`process.h`、`crtdbg.h` 让给 C 运行库的；没有 `__builtin_*` 的编译器（cl.exe）也认。
+- **查过**：MinGW-w64 编，0 警告，Wine 里跑，窗口在另一个 X server 上：YOURS 的 10 个小测试过 9 个；scroll_test 有一条不过，是 Wine 的 GetPixel 不管剪裁区（单独写了个小程序对过）。Linux 上 22 个全过。Consed 29.4.0.124 的 Win32 界面整个跑在上面。
+- **没查过**：真 Windows，MSVC，VcXsrv，Xming。
+- **NOT PORTED YET**：Win32RHI（显卡直画）；X server 编进 exe；32 位；向 X server 问屏幕比例；中文输入法。
+
+## 0.39.14（2026-12-29）：cowkit_x11 上高分屏
+
+Requested by Forrest Cowcat（2026-12-29 16:18 "拿 清晰画法 也给motif把 反正 mine版 大部分还说win32那套 mine版还能走qt6 但是mine版就不给qt5了"）。
+
+- **Win32 那条**（`win32/backend_win32.cpp`）：启动时跟 Windows 说"我认得高分屏"（`makeDpiAware`，系统级；Windows 10 1607 起用 SetProcessDpiAwarenessContext，Vista 起用 SetProcessDPIAware，更早没有这回事）。以前只有 Qt 画图时才说（Qt 替它说的），纯 GDI 时没人说，Windows 就把整个窗口当照片拉大，糊。程序自己或清单里说过的照旧。
+- **`core/enlarge.h`、`.cpp`（新）**：125%、150% 这种带零头的比例，一个屏幕像素按它盖住的 X 像素各占多少来配颜色，笔画粗细一样。以前是就近取，一笔粗一笔细。整倍（200%）不走这里，还是一格变四格。纯 C++，GDI、Win32RHI（全部 API）、QPainter、QRhi 共用。
+- **Qt 6 那条**（`qt/backend_qt.cpp`、`backend_widget_qt.cpp`、`rhipresent_qt.cpp`，新的 `qt/enlarge_qt.h`）：同样。安卓不变（捏合放大时比例一直在变）。
+- 带零头的比例下"显卡直画"自动关掉，用 CPU 的图；整倍照旧。HDR、性能显示照旧。
+- 环境变量（测试用）：`COWKIT_X11_SCALE=1.5` 当作这个比例，`COWKIT_X11_SMOOTH=0` 回到就近取，`COWKIT_X11_DPI=off` 不跟 Windows 说。
+- X 程序看到的坐标没变；100% 的屏幕上画面不变。
+- **NOTICE** 补上 Win32RHI 带的四个 Vulkan 头文件（Khronos，Apache-2.0）。
+- NOT PORTED YET：两块屏幕比例不同时，窗口按主屏的比例；在另一块上由 Windows 拉。
+
+## 0.39.13（2026-12-29）：Vital 和 Ardour 那边的 0.40.01 收回 39 线
+
+Requested by Forrest Cowcat（2026-12-29 14:18 "把你之前39那条线后面+1  反正我知道 钾本来39  要是钾40就不稳定"）。号回到 39：这一版比 0.40.00、0.40.01 都**新**，以后接着 0.39.14。
+
+- **代码跟 0.40.01 一样**，一个字没动。0.40.01 的底就是这边的 0.39.12（0.40.00），这边这段时间没改过代码，所以没有两边都动过的地方。
+- **改的只有**：版本号、说明里的路径，`tools/cowkit_test_windows.ps1` 加了 0.39.13 的数。
+
+## 0.40.01（2026-12-29）：Ardour 那条线的 1.00.05 到 1.00.08 收进来
+
+Requested by Forrest Cowcat（2026-12-29 13:26 "你这边可以先同步进 40.01  版本号不跟那边升  各走各的"）。两条线各编各的号：这条叫 0.40.xx，Ardour 那条叫 1.00.xx。
+
+- **新加的**（纯 C++17，不要 Qt）：`containers/IntrusiveList`、`data/JsonTree`、`math/Fraction`、`math/MulDiv`，`system/` 里的 `SpinLock`、`Uuid`、`WaitLoop`、`Semaphore`、`Thread`；`text/Text` 多了 `split`。每一样是干什么的，见下面 1.00.05 到 1.00.07 那几段。
+- **1.00.08 的**：`LocalTime::format` 在 MinGW 上不再空着；`cowkit_originals` 写明要链接的 Windows 库；`NOMINMAX` 不重复定义；Qt 不带 Vulkan 也能编 HDR 窗口。
+- **下面"两处修正"**（笔形光标、C4996）算进这个号；1.00.08 里也有，一样。
+- **这边多写的**：`system/Thread.h` 的 `endOthers` 旁边加了一段英文注释：插件里不能用"等不到就结束进程"那一套，会把宿主一起关掉。代码没动。
+- **1.00.08 里没有、这边一直有的**：0.39.04 的字号下限和能关的日志，0.39.05 到 0.39.12 的全部。都照旧。
+
+## 0.40.00 之后的两处修正（算在 0.40.01 里）
+
+2026-12-28 Forrest 在 Windows 上跑 Vital 1.0.6.94 查出来的，两处主线 0.39.12 里都有。
+
+- **system/PenCursor_qt.cpp，systemPenCursorQt**：Windows 上一直返回 false，拿不到笔形光标。QImage::fromHICON 是给图标用的，拿"热点 × 2"当大小；光标的热点在笔尖（左边界上），算出来是 0。热点不在边上的光标，大小也是错的。改成自己照光标真正的大小画：黑底、白底各画一次，算出透明度。
+- **tests/system_parts_test.cpp**：statusAndFolders 的 `::read`、`::close` 换成 QFile（MSVC 的 C4996，两条）；penCursor 多查图的大小、热点在图里、不是空的也不是一整块。
+
+## 0.40.00（2026-12-28）：Vital 那支合回主线
+
+Requested by Forrest Cowcat（2026-12-28 00:13 "如果合并到你这边 可以出40"）。底是主线 0.39.12，换进 Vital 1.0.6.94（那边的收尾版）。
+
+- **代码跟 0.39.12 一样**：Vital 那支从 0.39.04 以后只改过一处（`app/appLog_qt.cpp` 用 `_wfsopen` 开日志），0.39.09 已经收了 Ardour 那支同样的改法，一个字不差。
+- **那一处为什么要改**：0.39.04 到 0.39.08 用 `_wfopen_s`，Windows 上日志开着时别人读不了，`cowkit_originals_tests` 的 AppLogTest 会挂（Vital 1.0.6.93，2026-12-27 在 Forrest 的机器上）。用这几版的程序换到 0.39.09 以后就好了。
+- **tools/cowkit_test_windows.ps1**：加了 0.40.00 的数。cowkit_originals_tests 从 0.39.09 起是 15 个类（多了 SignalTest、SystemPartsTest），以前是 13。
+- **docs/DETAILS.md**：路径里的版本号停在 0.39.08，跟上来。
+
+## 1.00.08（2026-12-29）：MinGW
+
+整个猫包现在用 MinGW（GCC 13）也能编，0 错误 0 警告，测试第一次作为 Windows 程序真跑（Wine）。
+
+- **手写笔光标**（Forrest 的 Windows 补丁）：Windows 上取出来是一张空图。`QImage::fromHICON` 是给图标用的，把热点的两倍当成大小；笔的热点在角上，大小就成了 0。现在自己画：黑底画一遍、白底画一遍，差多少就是透过去多少。
+- **测试**（同一个补丁）：`::read`、`::close` 在 MSVC 上报 C4996，换成 QFile；光标的图也查了。
+- **`LocalTime::format`**：`%F`、`%T`、`%R`、`%D`、`%h` 拆成老写法。MinGW 的程序用的 msvcrt.dll 不认识这几个，碰到就整句空着。MSVC 上不变。
+- **链接**：Windows 上 `cowkit_originals` 自己写明要 gdi32、ws2_32、shell32、advapi32、pdh（以前靠 MSVC 才认的 `#pragma comment`）。
+- `NOMINMAX` 已经有了就不再定义；没带 Vulkan 的 Qt 也能编 HDR 窗口。
+- **跟 1.00.07 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/system/PenCursor_qt.cpp`、`cowkit_originals/system/LocalTime.cpp`、`cowkit_originals/rhi/rhiHdr_qt.cpp`、`cowkit_originals/tests/system_parts_test.cpp`、`cowkit_juce/juce_core/system/SystemStats.cpp`、`cowkit_juce/juce_gui_basics/keyboard/KeyPress_qt.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+
+## 1.00.07（2026-12-28）：线程、信号量
+
+给 Ardour 的引擎换掉 pthread 用的，纯 C++17 加系统调用，不要 Qt；Windows 上不要 pthreads。
+
+- **`system/Thread`**：跟 `std::thread` 一样用，多了它做不到的：堆栈大小、一开始就有的实时优先级、调试器里看得见的名字、"是不是我自己"。没有 join 就丢掉也不会让程序崩，线程自己接着跑。
+  - **收场**：`requestStop` / `stopRequested` 请线程停下；`endOthers` 在程序退出前请所有登记过的线程停下，并且等它们。C++ 不能从外面掐掉一个线程，也不该掐：它手里的锁没有人还。
+  - 静态链进好几个 DLL 时，每个 DLL 有自己的一份登记：起线程、问要不要停、收场，要在同一个 DLL 里。
+- **`system/Semaphore`**：信号量（C++20 才有标准的）。Windows 和 Linux 用系统的。
+- **跟 1.00.06 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/tests/system_parts_test.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/system/Thread.h`、`Thread.cpp`、`Semaphore.h`、`Semaphore.cpp`。
+
+## 1.00.06（2026-12-28）：等待循环
+
+给 Ardour 的引擎换掉 GLib 的事件循环用的，纯 C++17，不要 Qt。
+
+- **`system/WaitLoop`**：一个线程的等待循环。管定时、空闲时做的事、网络和管道来了数据、别的线程叫醒它。没事的时候睡觉，不占 CPU。Linux 用 poll，Windows 用 WSAPoll。
+- **跟 1.00.05 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/tests/system_parts_test.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/system/WaitLoop.h`、`cowkit_originals/system/WaitLoop.cpp`。
+
+## 1.00.05（2026-12-28）：链表、分数、JSON、随机编号、自旋锁
+
+给 Ardour 的引擎换掉 boost 用的，纯 C++17，不要 Qt。
+
+- **`containers/IntrusiveList`**（只有头文件）：链接放在元素自己身上的链表，不分配内存，一个元素可以同时在好几个表里。声音线程里能用。
+- **`math/Fraction`**（只有头文件）：分数，永远约到最简。
+- **`math/MulDiv`**（只有头文件）：64 位整数的 v × n ÷ d，中间的乘积按 128 位算，不溢出。给没有 128 位整数的编译器（MSVC）用。
+- **`data/JsonTree`**：读 JSON，读成一棵树，要什么类型再取。套得超过 1000 层就报错，不会把栈撑爆。
+- **`system/Uuid`**：随机编号（UUID 第 4 版）和它的文字写法。
+- **`system/SpinLock`**：只锁几条指令的锁，还有一个线程换、另一个线程取的 `shared_ptr`（`AtomicSharedPtr`）。
+- **`text/Text`** 加了 `split`。
+- **跟 1.00.04 比，改了的文件**：`CMakeLists.txt`、`VERSION.txt`、`cowkit_originals/text/Text.h`、`cowkit_originals/text/Text.cpp`、`cowkit_originals/tests/system_parts_test.cpp`、`README.md`、`README.zh-CN.md`（版本号）、`CHANGES.md`、`TESTS.md`。
+- **新加的文件**：`cowkit_originals/containers/IntrusiveList.h`，`cowkit_originals/data/JsonTree.h`、`JsonTree.cpp`，`cowkit_originals/math/Fraction.h`、`MulDiv.h`，`cowkit_originals/system/SpinLock.h`、`SpinLock.cpp`、`Uuid.h`、`Uuid.cpp`。
+
 ## 0.39.12（2026-12-27）：YOURS 能跑 Consed 的 Win32 界面了
 
 Requested by Forrest Cowcat（2026-12-27 22:50 "是不 consed 能带上 新猫包 然后做 yours版了?"）。Consed 29.4.0.110 的 Win32 界面在 Linux 上编成、能用，没有 Wine、Qt、Motif。下面是它要的，和跑它时发现的。

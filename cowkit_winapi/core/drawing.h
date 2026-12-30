@@ -17,6 +17,9 @@
  */
 #pragma once
 #include "state.h"
+#ifdef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: Windows' own gdi32 draws
+#include "../winx/surface.h"
+#else
 namespace yours {
 bool pathLine(HDC, POINT, POINT); // path.cpp
 struct Bitmap {
@@ -72,3 +75,4 @@ void boot();
 void shutdown();
 } // namespace platform
 } // namespace yours
+#endif // _WIN32

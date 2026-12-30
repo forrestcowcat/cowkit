@@ -18,3 +18,5 @@ to keep them in CowKit:
   Helvetica, Times and Symbol, under their own notices: see cowkit_x11/fonts/NOTICE.txt.
 - cowkit_x11/core/mi/, from the X.Org server, under its own notices: see the NOTICE.txt there.
 - third_party/: RtAudio and RtMidi, under their own licences: see the LICENSE in each folder.
+- win32rhi/vulkan/headers/: four headers of Khronos' Vulkan-Headers (vk_platform.h, vulkan_core.h, vulkan_win32.h,
+  vulkan_xcb.h), Copyright The Khronos Group Inc., Apache License 2.0: see the LICENSE.txt there.

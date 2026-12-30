@@ -123,6 +123,15 @@ void dialogGone(HWND);
 HHOOK cbtHook(HOOKPROC);     // WH_CBT: windows made and gone
 BOOL cbtUnhook(HHOOK);
 bool cbt(int code, WPARAM, LPARAM); // true: a hook forbids it
+#ifdef _WIN32
+FARPROC windowsOwn(const char *name); // winx/windows.cpp: user32.dll's own function
+template <class F> F windowsOwn(const char *name) { return reinterpret_cast<F>(reinterpret_cast<void *>(windowsOwn(name))); }
+int cursorId(HCURSOR);                // Windows' cursor -> the number platform::cursor() knows
+HFONT systemFont();                   // the menus' and message boxes' of Windows' settings (a DC begins with the old bold one)
+#else
+inline HFONT systemFont() { return nullptr; } // a DC begins with it here
+#endif
+inline void menuFont(HDC d) { if (auto f = systemFont()) SelectObject(d, f); }
 bool iconPixels(HICON, int &w, int &h, const uint32_t *&argb);
 bool paintPicture(HDC, int x, int y, int w, int h, int sw, int sh, const uint32_t *argb);
 void physicalKey(UINT vk, bool down, bool right = false); // for GetAsyncKeyState and DirectInput, before the message is taken

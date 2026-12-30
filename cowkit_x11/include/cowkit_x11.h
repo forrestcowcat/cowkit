@@ -39,6 +39,16 @@ extern "C" {
    in is handled: X events are queued (XPending / XEventsQueued see them). For Xt's wait
    (libXt NextEvent.c, _XtWaitForSomething, [patched] for 3b-M2), which has no socket to select on. */
 void CowkitX11WaitForEvents(int timeout_ms);
+/* [patched] 0.39.16, requested by Forrest Cowcat: from any thread: a CowkitX11WaitForEvents that waits returns now */
+void CowkitX11Wake(void);
+/* [patched] 0.39.16, requested by Forrest Cowcat: before XOpenDisplay: 1 X pixel is so many pixels of the screen (1: the program
+   itself draws at the screen's scale; cowkit_x11 then does not tell Windows that the program knows about scales, that is the
+   program's business).  0, as without this: the system's scale.  The variable COWKIT_X11_SCALE goes before it.  Win32 backend */
+void CowkitX11SetScale(double scale);
+/* [patched] 0.39.16, requested by Forrest Cowcat: what a program asks a window manager for, which is the windowing system here.
+   window: a top-level window; what: "raise", "minimize", "maximize", "restore", or "" to ask only.
+   Returns 0 normal, 1 minimized, 2 maximized (0 too: no such window) */
+int CowkitX11WindowState(unsigned long window, const char *what);
 
 /* (3b-M3) Input as if the user gave it, for tests (tests/xmmenutest.c): it goes in where the
    windowing system's input does, so pointer grabs, focus and propagation are X's as usual; only

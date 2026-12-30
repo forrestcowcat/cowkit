@@ -18,8 +18,11 @@
 #pragma once
 // PNG and JPEG of a 24-bit picture (blue, green, red; top row first), without a library (CowKit 0.38.09)
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 namespace yours {
 std::vector<unsigned char> pngOf(const unsigned char *bgr, unsigned w, unsigned h, size_t stride);
 std::vector<unsigned char> jpegOf(const unsigned char *bgr, unsigned w, unsigned h, size_t stride, int quality = 90);
+// The other way (CowKit 0.39.18), for icons: 8 bits a channel, any colour type, not interlaced; out: 0xAARRGGBB, top row first
+bool pngRead(const unsigned char *p, size_t n, int &w, int &h, std::vector<uint32_t> &out);
 }

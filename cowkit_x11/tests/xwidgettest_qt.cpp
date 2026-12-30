@@ -73,7 +73,11 @@ void widgetsDoubleClick(int x, int y)
     mouse(window, QEvent::MouseButtonRelease, at, Qt::NoButton);
 }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
 int widgetsKeyboard(void) { return !window->inputMethodQuery(Qt::ImReadOnly).toBool(); }
+#else   // (0.39.19)
+int widgetsKeyboard(void) { return window->inputMethodQuery(Qt::ImEnabled).toBool(); }
+#endif
 
 void widgetsClickOutside(void)
 {

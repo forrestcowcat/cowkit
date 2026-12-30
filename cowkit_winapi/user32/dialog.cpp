@@ -107,7 +107,13 @@ HCURSOR SetCursor(HCURSOR cursor) {
     auto old=current;
     if (cursor!=old) {
         current=cursor;
-        for (auto h:roots) platform::cursor(h,int(uintptr_t(cursor)));
+        for (auto h:roots) {
+#ifdef _WIN32 // CowKit 0.39.15
+            platform::cursor(h,cursorId(cursor));
+#else
+            platform::cursor(h,int(uintptr_t(cursor)));
+#endif
+        }
     }
     return old;
 }
@@ -166,10 +172,12 @@ BOOL IsDialogMessageW(HWND h,LPMSG msg) {
     if (!msg || !get(h) || (msg->hwnd!=h && !IsChild(h,msg->hwnd))) return FALSE;
     auto k=msg->hwnd;
     auto key=msg->wParam;
-    if (msg->message!=WM_KEYDOWN && msg->message!=WM_SYSCHAR) return FALSE;
+    if (msg->message!=WM_KEYDOWN && msg->message!=WM_SYSCHAR && msg->message!=WM_CHAR) return FALSE;
     auto code=SendMessageW(k,WM_GETDLGCODE,key,LPARAM(msg));
     if (code&DLGC_WANTALLKEYS) return FALSE;
-    if (msg->message==WM_SYSCHAR) {
+    // a letter alone is enough where nothing is typed: Y for "&Yes" (CowKit 0.39.15)
+    if (msg->message==WM_CHAR && ((code&DLGC_WANTCHARS) || key<=L' ')) return FALSE;
+    if (msg->message!=WM_KEYDOWN) {
         for (auto child:children(h)) {
             auto w=get(child);
             if (!w || !available(child)) continue;
@@ -229,7 +237,7 @@ int MessageBoxW(HWND owner,LPCWSTR text,LPCWSTR title,UINT flags) {
     const int left=box.icon ? 60 : 16;
     RECT t{0,0,std::min<LONG>(560,std::max<LONG>(200,(screen.right-screen.left)*5/8)),0};
     if (auto d=GetDC(nullptr)) {
-        auto font=SelectObject(d,GetStockObject(DEFAULT_GUI_FONT));
+        auto font=SelectObject(d,systemFont() ? systemFont() : GetStockObject(DEFAULT_GUI_FONT));
         DrawTextW(d,text ? text : L"",-1,&t,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX|DT_EXPANDTABS);
         SelectObject(d,font);
         ReleaseDC(nullptr,d);
@@ -240,12 +248,14 @@ int MessageBoxW(HWND owner,LPCWSTR text,LPCWSTR title,UINT flags) {
         screen.left+std::max(0,int(screen.right-screen.left)-wide)/2,screen.top+std::max(0,int(screen.bottom-screen.top)-tall)/2,
         wide,tall,root,nullptr,nullptr,&box);
     if (!h) return 0;
-    CreateWindowExW(0,L"STATIC",text,WS_CHILD|WS_VISIBLE|SS_NOPREFIX,left,16+(body-int(t.bottom))/2,t.right,t.bottom,h,HMENU(10),nullptr,nullptr);
+    auto words=CreateWindowExW(0,L"STATIC",text,WS_CHILD|WS_VISIBLE|SS_NOPREFIX,left,16+(body-int(t.bottom))/2,t.right,t.bottom,h,HMENU(10),nullptr,nullptr);
+    if (systemFont()) SendMessageW(words,WM_SETFONT,WPARAM(systemFont()),FALSE);
     HWND first{};
     const int chosen=std::min(count-1,int((flags>>8)&3));
     for (int k=0;k<count;++k) {
         auto button=CreateWindowExW(0,L"BUTTON",names[ids[k]],WS_CHILD|WS_VISIBLE|WS_TABSTOP|(k==chosen ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
             (wide-count*94+8)/2+k*94,body+34,86,30,h,HMENU(intptr_t(ids[k])),nullptr,nullptr);
+        if (systemFont()) SendMessageW(button,WM_SETFONT,WPARAM(systemFont()),FALSE);
         if (k==chosen) first=button;
     }
     if (disable) EnableWindow(root,FALSE);

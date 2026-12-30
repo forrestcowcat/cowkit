@@ -281,4 +281,224 @@ Bytes jpegOf(const unsigned char *bgr, unsigned w, unsigned h, size_t stride, in
     add({0xff, 0xd9});
     return out;
 }
+// ---- reading a PNG (CowKit 0.39.18): inflate (RFC 1951) and the five filters (PNG, section 9).  Every length is checked:
+// the file may be anything
+namespace {
+struct BitsIn {
+    const unsigned char *p, *end;
+    uint32_t have = 0;
+    int n = 0;
+    bool bad = false;
+    unsigned get(int want) {
+        while (n < want) {
+            if (p == end) {
+                bad = true;
+                return 0;
+            }
+            have |= uint32_t(*p++) << n;
+            n += 8;
+        }
+        const unsigned v = have & ((1u << want) - 1);
+        have >>= want;
+        n -= want;
+        return v;
+    }
+};
+struct CodesIn { // canonical Huffman codes: how many of each length, and the symbols in order
+    int count[16]{}, symbol[288]{};
+    void make(const unsigned char *lengths, int n) {
+        std::fill(count, count + 16, 0);
+        for (int k = 0; k < n; ++k)
+            ++count[lengths[k]];
+        count[0] = 0;
+        int at[16]{};
+        for (int k = 1; k < 15; ++k)
+            at[k + 1] = at[k] + count[k];
+        for (int k = 0; k < n; ++k)
+            if (lengths[k])
+                symbol[at[lengths[k]]++] = k;
+    }
+    int read(BitsIn &b) const {
+        int code = 0, first = 0, index = 0;
+        for (int k = 1; k < 16; ++k) {
+            code |= int(b.get(1));
+            if (code - count[k] < first)
+                return symbol[index + code - first];
+            index += count[k];
+            first = (first + count[k]) << 1;
+            code <<= 1;
+            if (b.bad)
+                return -1;
+        }
+        return -1;
+    }
+};
+bool inflate(BitsIn &b, std::vector<unsigned char> &out, size_t most) {
+    for (bool last = false; !last;) {
+        last = b.get(1);
+        const unsigned type = b.get(2);
+        if (b.bad || type == 3)
+            return false;
+        if (type == 0) {
+            b.get(b.n % 8);
+            const unsigned len = b.get(16), not_ = b.get(16);
+            if (b.bad || (len ^ 0xffff) != not_ || out.size() + len > most)
+                return false;
+            for (unsigned k = 0; k < len; ++k)
+                out.push_back(static_cast<unsigned char>(b.get(8)));
+            if (b.bad)
+                return false;
+            continue;
+        }
+        unsigned char lengths[320]{};
+        int nl = 288, nd = 30;
+        if (type == 1) {
+            for (int k = 0; k < 288; ++k)
+                lengths[k] = static_cast<unsigned char>(k < 144 ? 8 : k < 256 ? 9 : k < 280 ? 7 : 8);
+            std::fill(lengths + 288, lengths + 318, static_cast<unsigned char>(5));
+        } else {
+            nl = int(b.get(5)) + 257;
+            nd = int(b.get(5)) + 1;
+            const int nc = int(b.get(4)) + 4;
+            static const unsigned char order[]{16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+            unsigned char small[19]{};
+            for (int k = 0; k < nc; ++k)
+                small[order[k]] = static_cast<unsigned char>(b.get(3));
+            if (b.bad || nl > 286 || nd > 30)
+                return false;
+            CodesIn c;
+            c.make(small, 19);
+            for (int k = 0; k < nl + nd;) {
+                const int s = c.read(b);
+                if (s < 0 || (s == 16 && k == 0))
+                    return false;
+                if (s < 16) {
+                    lengths[k++] = static_cast<unsigned char>(s);
+                    continue;
+                }
+                const unsigned char again = s == 16 ? lengths[k - 1] : static_cast<unsigned char>(0);
+                int many = s == 16 ? 3 + int(b.get(2)) : s == 17 ? 3 + int(b.get(3)) : 11 + int(b.get(7));
+                if (b.bad || k + many > nl + nd)
+                    return false;
+                while (many-- > 0)
+                    lengths[k++] = again;
+            }
+        }
+        CodesIn literal, distance;
+        literal.make(lengths, nl);
+        distance.make(lengths + nl, nd);
+        for (;;) {
+            int s = literal.read(b);
+            if (s < 0 || b.bad)
+                return false;
+            if (s < 256) {
+                if (out.size() >= most)
+                    return false;
+                out.push_back(static_cast<unsigned char>(s));
+                continue;
+            }
+            if (s == 256)
+                break;
+            s -= 257;
+            if (s > 28)
+                return false;
+            static const short base[]{3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                                      31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+            static const char more[]{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+            size_t len = size_t(base[s]) + b.get(more[s]);
+            const int d = distance.read(b);
+            if (d < 0 || d > 29)
+                return false;
+            const int extra = d < 4 ? 0 : d / 2 - 1;
+            const size_t back = (d < 4 ? size_t(d) : size_t(2 + d % 2) << extra) + 1 + b.get(extra);
+            if (b.bad || back > out.size() || out.size() + len > most)
+                return false;
+            while (len-- > 0)
+                out.push_back(out[out.size() - back]);
+        }
+    }
+    return true;
+}
+} // namespace
+bool pngRead(const unsigned char *p, size_t n, int &w, int &h, std::vector<uint32_t> &out) {
+    static const unsigned char sign[]{0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    if (n < 33 || !std::equal(sign, sign + 8, p))
+        return false;
+    const auto word = [](const unsigned char *q) { return uint32_t(q[0]) << 24 | uint32_t(q[1]) << 16 | uint32_t(q[2]) << 8 | q[3]; };
+    std::vector<unsigned char> packed, clear;
+    std::vector<uint32_t> colours;
+    uint32_t W = 0, H = 0;
+    int kind = -1;
+    for (size_t at = 8; at + 12 <= n;) {
+        const uint32_t len = word(p + at);
+        if (len > n - at - 12)
+            return false;
+        const unsigned char *d = p + at + 8;
+        const auto is = [&](const char *name) { return std::equal(name, name + 4, reinterpret_cast<const char *>(p + at + 4)); };
+        if (is("IHDR") && len >= 13) {
+            W = word(d);
+            H = word(d + 4);
+            kind = d[9];
+            if (!W || !H || W > 4096 || H > 4096 || d[8] != 8 || d[12]) // 16 bits, 1 to 4 bits, interlaced: NOT PORTED YET
+                return false;
+        } else if (is("PLTE")) {
+            for (uint32_t k = 0; k + 2 < len; k += 3)
+                colours.push_back(0xff000000u | uint32_t(d[k]) << 16 | uint32_t(d[k + 1]) << 8 | d[k + 2]);
+        } else if (is("tRNS")) {
+            clear.assign(d, d + len);
+        } else if (is("IDAT")) {
+            packed.insert(packed.end(), d, d + len);
+        } else if (is("IEND")) {
+            break;
+        }
+        at += size_t(len) + 12;
+    }
+    const size_t each = kind == 0 || kind == 3 ? 1 : kind == 2 ? 3 : kind == 4 ? 2 : kind == 6 ? 4 : 0;
+    if (!each || packed.size() < 6)
+        return false;
+    const size_t row = size_t(W) * each;
+    std::vector<unsigned char> raw;
+    BitsIn b{packed.data() + 2, packed.data() + packed.size()};
+    if (!inflate(b, raw, (row + 1) * H) || raw.size() != (row + 1) * H)
+        return false;
+    out.assign(size_t(W) * H, 0);
+    std::vector<unsigned char> none(row, static_cast<unsigned char>(0));
+    const unsigned char *up = none.data();
+    for (uint32_t y = 0; y < H; ++y) {
+        unsigned char *r = raw.data() + (row + 1) * y;
+        const int filter = *r++;
+        for (size_t x = 0; x < row; ++x) {
+            const int a = x >= each ? r[x - each] : 0, u = up[x], c = x >= each ? up[x - each] : 0;
+            int v = 0;
+            if (filter == 1)
+                v = a;
+            else if (filter == 2)
+                v = u;
+            else if (filter == 3)
+                v = (a + u) / 2;
+            else if (filter == 4) {
+                const int e = a + u - c, ea = e > a ? e - a : a - e, eu = e > u ? e - u : u - e, ec = e > c ? e - c : c - e;
+                v = ea <= eu && ea <= ec ? a : eu <= ec ? u : c;
+            }
+            r[x] = static_cast<unsigned char>(r[x] + v);
+        }
+        up = r;
+        for (uint32_t x = 0; x < W; ++x) {
+            const unsigned char *q = r + size_t(x) * each;
+            uint32_t v;
+            if (kind == 3) {
+                v = *q < colours.size() ? colours[*q] : 0xff000000u;
+                if (*q < clear.size())
+                    v = (v & 0xffffff) | uint32_t(clear[*q]) << 24;
+            } else if (kind == 0 || kind == 4)
+                v = (kind == 4 ? uint32_t(q[1]) : 255u) << 24 | uint32_t(q[0]) * 0x10101u;
+            else
+                v = (kind == 6 ? uint32_t(q[3]) : 255u) << 24 | uint32_t(q[0]) << 16 | uint32_t(q[1]) << 8 | q[2];
+            out[size_t(y) * W + x] = v;
+        }
+    }
+    w = int(W);
+    h = int(H);
+    return true;
+}
 } // namespace yours

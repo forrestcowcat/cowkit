@@ -18,6 +18,7 @@
 // The small ones of W8 (CowKit 0.38.06): the screen's measures, rectangles, edges, icons, several windows at once.
 #include "controls.h"
 namespace yours {
+#ifndef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: winx/windows.cpp
 // The system's four, drawn: a circle, or a triangle for the warning, with its sign.  32 x 32
 void drawIcon(HDC d, int x, int y, HICON icon) {
     auto id = uintptr_t(icon);
@@ -58,6 +59,7 @@ void drawIcon(HDC d, int x, int y, HICON icon) {
         fill(d, {x + 12, y + 23, x + 21, y + 25}, ink);
     }
 }
+#endif
 namespace {
 std::vector<std::pair<HHOOK, HOOKPROC>> hooks; // the newest last
 int hookAt = -1;                               // the one that is being asked
@@ -100,6 +102,7 @@ BOOL UnhookWindowsHookEx(HHOOK h) {
 LRESULT CallNextHookEx(HHOOK, int code, WPARAM a, LPARAM b) { return askHook(hookAt - 1, code, a, b); }
 // Not a window of ours: every function that is given it says no
 HWND GetDesktopWindow() { return HWND(uintptr_t(0x10)); }
+#ifndef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: Windows' own; cursorId() makes the X server's
 HCURSOR CreateCursor(HINSTANCE, int hotX, int hotY, int w, int h, const void *both, const void *either) {
     static int serial = 0x20000;
     if (!both || !either || w <= 0 || h <= 0 || w > 256 || h > 256)
@@ -117,6 +120,7 @@ HCURSOR CreateCursor(HINSTANCE, int hotX, int hotY, int w, int h, const void *bo
     return HCURSOR(uintptr_t(serial));
 }
 BOOL DestroyCursor(HCURSOR) { return TRUE; } // a few small ones: kept to the end
+#endif
 // ---- the screen
 int GetSystemMetrics(int i) {
     auto r = [] { return platform::screenArea(); };
@@ -137,6 +141,10 @@ int GetSystemMetrics(int i) {
     case SM_SWAPBUTTON: case SM_CXFIXEDFRAME: case SM_CYFIXEDFRAME: return 0;
     case SM_CXDRAG: case SM_CYDRAG: case SM_CXDOUBLECLK: case SM_CYDOUBLECLK: return 4;
     }
+#ifdef _WIN32 // CowKit 0.39.15
+    if (auto own = windowsOwn<int (*)(int)>("GetSystemMetrics"))
+        return own(i);
+#endif
     missing("GetSystemMetrics index");
     return 0;
 }
@@ -150,7 +158,14 @@ BOOL GetMonitorInfoW(HMONITOR m, MONITORINFO *i) {
     i->dwFlags = MONITORINFOF_PRIMARY;
     return TRUE;
 }
-BOOL SystemParametersInfoW(UINT what, UINT, void *p, UINT) {
+BOOL SystemParametersInfoW(UINT what, UINT n, void *p, UINT how) {
+#ifdef _WIN32 // CowKit 0.39.15: only the work area is the X server's
+    if (what != SPI_GETWORKAREA)
+        if (auto own = windowsOwn<BOOL (*)(UINT, UINT, void *, UINT)>("SystemParametersInfoW"))
+            return own(what, n, p, how);
+#endif
+    (void)n;
+    (void)how;
     if (!p)
         return FALSE;
     switch (what) {

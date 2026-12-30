@@ -112,12 +112,14 @@ bool poll(MSG *out, HWND h, UINT lo, UINT hi, UINT flags, int &wait) {
     return false;
 }
 } // namespace
+#ifndef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: Windows' own
 uint64_t GetTickCount64() {
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 DWORD GetTickCount() { return DWORD(GetTickCount64()); }
 void Sleep(DWORD t) { std::this_thread::sleep_for(std::chrono::milliseconds(t)); }
+#endif
 namespace { HWND under{}; }
 HWND yours::pointerRoot(){ return pointerHere() ? under : nullptr; }
 void yours::pointerAt(POINT p, HWND root){ under=root;cursor=p;knownPointer=true;away=false; }
@@ -172,6 +174,11 @@ namespace { bool fromQueue{}; } // DispatchMessageW's: WH_CALLWNDPROCRET hears o
 LRESULT SendMessageW(HWND h, UINT m, WPARAM a, LPARAM b) {
     const bool sent = !std::exchange(fromQueue, false);
     auto w = get(h);
+#ifdef _WIN32 // CowKit 0.39.15: a window of Windows' own: a file dialog's, given to the program's callback
+    if (!w && h)
+        if (auto own = windowsOwn<LRESULT (*)(HWND, UINT, WPARAM, LPARAM)>("SendMessageW"))
+            return own(h, m, a, b);
+#endif
     if (!w)
         return 0;
     if (!captured && w->scrollAxis < 0 && (w->style & (WS_VSCROLL|WS_HSCROLL)) && frameInput(h,m,b)) return 0;

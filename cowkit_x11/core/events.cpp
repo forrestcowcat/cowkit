@@ -181,12 +181,13 @@ static Win* windowAt(Win* top, int x, int y)
 // [patched] qt3b_m3_01 (requested by Forrest Cowcat): the top-level window at a screen point,
 // topmost first by the root's stacking order; override-redirect windows (menus, tooltips) are
 // above the others, as the windowing system keeps them. nullptr: none of ours.
+static Window toldTop = None;   // [patched] 0.39.18: the window the last pointer event came with
 Win* topAtRoot(int rx, int ry)
 {
     Win* root = win(g.root);
     if (!root)
         return nullptr;
-    for (int pass = 0; pass < 2; ++pass)
+    for (int pass = 0; pass < 2; ++pass) {
         for (auto it = root->kids.rbegin(); it != root->kids.rend(); ++it) {
             Win* t = win(*it);
             if (!t || !t->mapped || t->inputOnly || t->overrideRedirect != (pass == 0))
@@ -194,6 +195,10 @@ Win* topAtRoot(int rx, int ry)
             if (rx >= t->x && ry >= t->y && rx < t->x + t->w && ry < t->y + t->h)
                 return t;
         }
+        // [patched] 0.39.18, requested by Forrest Cowcat: on Wayland the event's own window, never one that is only said to be there
+        if (Win* told = pass == 0 && be::placesUnknown() ? win(toldTop) : nullptr)
+            return told->mapped && rx >= told->x && ry >= told->y && rx < told->x + told->w && ry < told->y + told->h ? told : nullptr;
+    }
     return nullptr;
 }
 
@@ -529,6 +534,7 @@ void deliver(const Event& e)
     if (!keyEvent) {
         g.rootX = e.rootX;
         g.rootY = e.rootY;
+        toldTop = e.test ? None : e.top;
     }
     g.modState = e.state & (ShiftMask | LockMask | ControlMask | Mod1Mask | Mod2Mask | Mod3Mask | Mod4Mask | Mod5Mask);
     Win* under = nullptr;

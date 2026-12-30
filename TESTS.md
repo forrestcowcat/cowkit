@@ -1,5 +1,174 @@
 # CowKit 测试清单和记录
 
+## 0.39.19 · MINE 用 Qt 5.15
+
+    cd ~/cowkit_0.39.19
+    sudo apt install qtbase5-dev qtbase5-private-dev qtwayland5
+    cmake -S . -B build_x11_qt5 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOWKIT_JUCE=OFF -DCOWKIT_X11=ON -DCOWKIT_X11_TESTS=ON -DCOWKIT_X11_BACKEND=QT -DCOWKIT_X11_RHI=ON -DCOWKIT_QT_MAJOR=5 -DCOWKIT_X11_LIBX11_DIR=<Consed>/third_party/x11 2>&1 | tee cfg_x11_qt5.log
+    cmake --build build_x11_qt5 2>&1 | tee build_x11_qt5.log
+    ctest --test-dir build_x11_qt5 --output-on-failure 2>&1 | tee ctest_x11_qt5.log
+
+- [x] Qt 5.15.13，QRhi（软件 OpenGL）和 QPainter（2026-12-30）
+- [x] Qt 6.4、6.12 再测
+- [ ] Windows，静态 Qt 5.15.2，MSVC v142：用 Consed 29.4.0.128 的 Motif 界面测（README_29.4.0.128.txt）
+- [ ] 再测：标题栏（Motif 主窗口）在 WSLg、GNOME、KDE 上
+
+## 0.39.18 · YOURS 接 MINE，Linux（不要 X server）
+
+    cd ~/cowkit_0.39.18
+    cmake -S cowkit_winapi -B build_mine -G Ninja -DCMAKE_BUILD_TYPE=Release -DYOURS_PLATFORM=mine -DCOWKIT_X11_LIBX11_DIR=<Consed>/third_party/x11 -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.0/gcc_64 2>&1 | tee cfg_mine.log
+    cmake --build build_mine 2>&1 | tee build_mine.log
+    ctest --test-dir build_mine --output-on-failure 2>&1 | tee ctest_mine.log
+    build_mine/hellowin
+
+- [x] 编译没有错误（Qt 6.4，2026-12-30）
+- [x] ctest 21 个全过（X11）
+- [ ] Qt 6.12 上同样
+- [ ] hellowin 的两个窗口能打字、点、拖动
+- [ ] 再测：Motif 的 MINE（对话框压在上面、图标、菜单），winx 接 MINE（Windows）
+
+## 0.39.17 · X server 和 YOURS 在同一个 exe
+
+猫包自己没有带 X server 的测试程序，用 Consed 29.4.0.126 测（README_29.4.0.126.txt 的 BD1 到 BD6）。
+
+## 0.39.16 · YOURS 接 MINE（不要 X server）
+
+x64 Native Tools Command Prompt：
+
+    cd /d G:\dev\cowkit_0.39.16
+    cmake -S cowkit_winapi\winx -B build_winx_mine -G Ninja -DCMAKE_BUILD_TYPE=Release -DWINX_MINE=ON -DCOWKIT_X11_LIBX11_DIR=<Consed>/third_party/x11 -DWINX_X11=<not_cowkit>/not_cowkit_qtbase/6.12.0/qxcb_windows > cfg_winx_mine.log 2>&1
+    cmake --build build_winx_mine > build_winx_mine.log 2>&1
+    ctest --test-dir build_winx_mine --output-on-failure > ctest_winx_mine.log 2>&1
+    build_winx_mine\hellowin.exe
+
+- [ ] 编译没有错误
+- [ ] ctest 全过
+- [ ] hellowin 的两个窗口在 Windows 桌面上，能打字、点、拖动、最大化
+
+## 0.39.15 · winx（YOURS 的程序在 Windows 上，窗口在 X server 上）
+
+先开 VcXsrv（Multiple windows，Display number 0），再在 x64 Native Tools Command Prompt 里：
+
+    cd /d G:\dev\cowkit_0.39.15
+    cmake -S cowkit_winapi\winx -B build_winx -G Ninja -DCMAKE_BUILD_TYPE=Release -DWINX_X11=<not_cowkit>\not_cowkit_qtbase\6.12.0\qxcb_windows > cfg_winx.log 2>&1
+    cmake --build build_winx > build_winx.log 2>&1
+    ctest --test-dir build_winx --output-on-failure > ctest_winx.log 2>&1
+    build_winx\hellowin.exe
+
+- [ ] 编译没有警告
+- [ ] ctest 全过（Wine 里 scroll_test 差一条，真 Windows 上应该过）
+- [ ] hellowin 的两个窗口在 VcXsrv 上，能打字、点按钮、拖动
+
+## 0.39.14 · cowkit_x11 上高分屏
+
+### 要测的
+1. Windows，屏幕 150% 或 200%：Win32 加 GDI 的程序不再糊；125%、150% 笔画一样粗；鼠标点得准；菜单、弹出窗口位置对。
+2. 100% 的屏幕：跟以前一样。
+3. `test_motif.cmd`（Consed .122）全过；再加 `-DCONSED_COWKIT_X11_BACKEND=QT` 一遍。
+4. HDR 开着，在 150% 的屏幕上。
+5. 两块比例不同的屏幕：另一块上由 Windows 拉，大小对就行。
+
+### 实际测过的
+（2026-12-29，Linux）
+- `Enlarger`：300 组随机图和比例，跟按面积平均的结果比，每种颜色差不到 3（256 级）；局部更新跟全部重算一字不差；AddressSanitizer 过。1400x900 放到 150%：3.4 毫秒。
+- Win32 那条，MinGW-w64 编，Wine 里跑：35 个测试 22 个过，挂的 13 个跟 0.39.13 一样（12 个要 OpenGL、Vulkan、GLES，Wine 里没有；xgraphicstest 在 GCC 13 的 MinGW 上编不过）。xpresenttest 在 125%、150%、200% 用 GDI 过，125%、150% 用 Direct3D 11、9 过；150% 时 GDI 和 Direct3D 11 的图一个像素不差；鼠标位置对。Wine 的系统缩放调到 150%，窗口大小和图都对。
+- Qt 6 那条，Qt 6.12，QPainter 和 OpenGL：xpresenttest 在 100、125、150、200% 都过。Consed 的 Motif 界面 100%：18 过，2 个跳过（没有显卡）；跟上一版比，Aligned Reads 一个像素不差。
+- x3btest 在 150%、有窗口管理器时偶尔挂一项（XDrawString: no ink outside it），上一版也这样：窗口管理器又调了一次窗口大小，测试没有重画。没有窗口管理器时 25 次全过。
+- **没测的**：真 Windows（Wine 不会替不认得高分屏的程序拉大，所以看不出以前的糊）、HDR、QWidget 窗口那一种（没编）、MSVC。
+
+## 0.39.13 · 0.40.01 收回 39 线
+
+### 要测的
+1. Windows（Forrest）：编译 0 警告；10、25、15 个类全过。
+2. Consed 29.4.0.120 带着它编、测。
+
+### 实际测过的
+（2026-12-29，Linux，GCC 13，Qt 6.4.2）
+- cowkit_originals 13 个类（没开 RHI 的那两个）、cowkit_motif 11、cowkit_posix 2 全过，0 警告；deploy_linux_test 过。
+- 新的 .cpp 用 MinGW-w64 查过语法，0 警告。
+- Consed 的四个 GUI 都编过：Qt 6、Qt 5、YOURS 0 警告。
+- **没测的**：cowkit_juce 的 Qt 测试在这台编不了（`QFileInfo::readSymLink` 要更新的 Qt；0.39.12 也一样），代码跟 0.40.01 相同，那边测过。
+
+## 0.40.01 · Ardour 那条线的 1.00.05 到 1.00.08
+
+### 要测的
+1. 在 Vital 里编（`-ffast-math`、-W4 那一套）：0 警告；三组测试 10、25、15 个类全过。新东西的测试在 SystemPartsTest 里：listNumbersJson、waitLoop、threads。
+2. 收进来的文件跟 1.00.08 逐字节一样（`Thread.h` 只多一段注释）；这条线原来有的一样没少。
+3. 新的 .cpp 按 Windows 的头文件（MinGW，Qt 6.12）查，带和不带 Qt 命名空间；在 Wine 里跑新东西。
+4. 换进 Vital，Vital 自己的检查都不变。
+5. **Windows**（Forrest）：编译 0 警告；10、25、15，SystemPartsTest 全过（penCursor 是 0.40.00 上挂的那个）。
+
+### 实际测过的
+（2026-12-29，Linux，GCC 13，Qt 6.12.0）
+1. 过：0 警告；10、25、15 个类全过（offscreen；cowkit_originals_tests 在 xcb 上也过）。
+2. 过：跟 1.00.08 比，cowkit_originals 里只有 appLog_qt（和它的测试）、Thread.h 的注释不同；cowkit_juce 里只有 0.39.04 的字号下限不同。
+3. 过：21 个 .cpp 各查两遍，没有错误和警告。listNumbersJson、waitLoop、threads（20 遍）用 MinGW 编成 Windows 程序（带 -ffast-math），在 Wine 里全过。
+4. 过：Vital 1.0.6.95 的全套检查，声音渲染的 MD5 不变；新东西没有链接进 Vial 和插件。
+5. 等 Windows。
+没有重跑的：YOURS、Win32RHI、cowkit_motif、cowkit_x11、cowkit_posix 的测试（代码跟 0.40.00 一样）。
+
+## 0.40.00 · Vital 那支合回主线
+
+### 要测的
+1. 在 Vital 里编（C++17，`-ffast-math`，cowkit_juce 三层加 cowkit_originals）：0 警告；cowkit_juce_tests 10、cowkit_juce_qt_tests 25、cowkit_originals_tests 15 个类。
+2. 0.39.09 新来的 system、text、signal 三个文件夹：按 Windows 的头文件（MinGW，Qt 6.12）查，带和不带 Qt 命名空间。
+3. 换进 Vital，Vital 自己的检查都不变。
+4. **Windows**（Forrest）：编译 0 警告；三个数 10、25、15，AppLogTest 过。
+
+### 实际测过的
+（2026-12-28，Linux，GCC 13，Qt 6.12.0）
+1. 过：0 警告；10、25、15 个类全过（offscreen；cowkit_originals_tests 在 xcb 上也过）。
+2. 过：15 个 .cpp 各查两遍，0 条错误、0 条警告；两个测试文件要 moc 生成的文件，这样查不完，由第 1 条的编译管。整个 Vital（带 CowKit）435 个文件带 Qt 命名空间编得过。
+3. 过：Vital 1.0.6.94 的全套检查，声音渲染的 MD5 不变。
+4. Windows（Forrest 2026-12-28，MSVC 19.52）：10、25、**14**。AppLogTest 过。挂的是 SystemPartsTest::penCursor；警告 4 条（同两行，两个文件夹各编一遍）。两处都改了，见 CHANGES"0.40.00 之后的两处修正"。
+   改完：Linux 15 个类全过；PenCursor_qt.cpp 用 MinGW 编、在 Wine 里跑真的 GDI：系统的笔（旧代码 false，新代码 32 × 32、热点 0,21）、带透明度的、黑白的，颜色和透明度都对。Windows 上重跑：等下一版。
+没有重跑的：YOURS、Win32RHI、cowkit_motif、cowkit_x11 的测试（代码跟 0.39.12 一样，结果见下面各版）。
+
+## 1.00.08 · MinGW
+
+### 要测的
+1. cowkit_originals_tests 全过；MSVC 上不再有 C4996。
+2. **Windows（Forrest）**：手写笔光标真的画出来（TRITIUM 的绘图窗口）。
+
+### 实际测过的（2026-12-29）
+1. Linux：cowkit_originals_tests 122 条、cowkit_juce_tests 107 条、cowkit_motif_tests 450 条、cowkit_posix_tests 13 条全过（系统的 Qt 6.4.2；cowkit_juce 的 _qt 那半要 Qt 6.6 以上，没编）。
+2. MinGW（GCC 13，Qt 6.12.0）：猫包全部编过，0 错误 0 警告。
+3. 作为 Windows 程序用 Wine 9 跑 SystemPartsTest：20 个里过了 19 个，penCursor、statusAndFolders、timeAndLibraries 都在里面。没过的一个是 stallIsFound：Wine 自己的 dbghelp 慢，它就多数了停顿；在真 Windows 上 188 版起一直是好的。
+4. 没测：别的几组测试在 Wine 里跑不完（同样卡在 dbghelp）；真的 MSVC、真的手写笔。
+
+## 1.00.07 · 线程、信号量
+
+### 要测的
+1. cowkit_originals_tests 全过，新的是 SystemPartsTest 的 threads。
+2. **Windows（Forrest）**：在 Ardour 203 里编过、0 警告；声音不断；任务管理器里程序退得干净。
+
+### 实际测过的（Linux，2026-12-28）
+1. cowkit_originals_tests 全过，0 警告。
+2. 单独的检查，用内存检查（address、undefined）和线程检查（thread）各跑一遍，都没有毛病：2,400 个线程起、等、收；信号量来回 10 万次；64 KB 堆栈用掉 60,000 字节；请停、收场 200 次；实时优先级。
+3. Windows 部分：MinGW 只查了语法，0 错误 0 警告。
+
+## 1.00.06 · 等待循环
+
+### 要测的
+1. cowkit_originals_tests 全过，新的是 SystemPartsTest 的 waitLoop。
+2. **Windows（Forrest）**：在 Ardour 202 里编过、0 警告；控制台、OSC、声卡切换都正常，没事时不占 CPU。
+
+### 实际测过的（Linux，2026-12-28）
+1. cowkit_originals_tests 全过，0 警告。
+2. 单独的检查，用内存检查（address、undefined）和线程检查（thread）各跑一遍，都没有毛病：10 次 20 毫秒的定时；没事时睡觉、不占 CPU；别的线程叫停；管道里 2 万个字节；对方关掉管道；函数里互相拆掉；4 个线程一共加减 2 万次。
+3. Windows 部分：MinGW 只查了语法，0 错误 0 警告。
+
+## 1.00.05 · 链表、分数、JSON、随机编号、自旋锁
+
+### 要测的
+1. cowkit_originals_tests 全过，里面新的是 SystemPartsTest 的 listNumbersJson。
+2. **Windows（Forrest）**：在 Ardour 201 里编过、0 警告；工程能开能播。
+
+### 实际测过的（Linux，Qt 6.4.2，2026-12-28）
+1. cowkit_originals_tests 全过，0 警告。
+2. 跟 boost 1.83 逐个比，随机输入，不一样的 0 个：JSON 40 万篇（含故意写坏的）加 150 万个坏的 UTF-8 和 \u 写法；MulDiv 2,000 万次；分数 200 万对；编号的文字 10 万个（含写坏的）；拆字 30 万次；链表 50 万步。
+3. Windows 部分：MinGW 只查了语法，0 错误 0 警告。
+
 ## 0.39.12 · 跑 Consed 的 Win32 界面
 
 ### 要测的

@@ -30,6 +30,7 @@
 #pragma warning(disable : 4702)
 #endif
 #include "rhipresent_qt.h"
+#include "enlarge_qt.h"   // [patched] 0.39.14, requested by Forrest Cowcat
 
 #include <QByteArray>
 #include <QFile>
@@ -45,11 +46,21 @@
 
 #ifdef COWKIT_X11_RHI
 #include <QOffscreenSurface>
-#include <rhi/qrhi.h>
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)   // [patched] 0.39.19
+#if QT_CONFIG(opengl)
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#endif
+#ifdef Q_OS_WIN
+#include "d3d11name_qt5.h"
+#endif
+#endif
+#include "qrhi_qt.h"   // [patched] 0.39.19: Qt 6's or Qt 5.15's
 #include "rhidraw_qt.h"   // 0.37.35.17
-#if QT_CONFIG(vulkan)
+#ifdef COWKIT_X11_QRHI_VULKAN
 #include <QVersionNumber>
 #include <QVulkanInstance>
+#include <QVulkanFunctions>
 #endif
 #endif
 #ifdef _MSC_VER
@@ -59,7 +70,11 @@
 #ifdef COWKIT_X11_RHI   // [patched] 0.37.20: only where it is used (a build without QRhi warned "defined but not used")
 static void initCowkitX11RhiResources()
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     Q_INIT_RESOURCE(cowkit_x11_rhi);
+#else
+    Q_INIT_RESOURCE(cowkit_x11_rhi_qt5);   // [patched] 0.39.19: Qt 5.15 reads an older form of .qsb
+#endif
 }
 #endif
 
@@ -141,7 +156,7 @@ const char* presenterKeys()
 #elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
         k += "metal ";
 #endif
-#if QT_CONFIG(vulkan)
+#ifdef COWKIT_X11_QRHI_VULKAN
         k += "vulkan ";
 #endif
 #if QT_CONFIG(opengl)
@@ -192,7 +207,7 @@ namespace {
 QRhi::Implementation impl = QRhi::Null;
 QRhi* rhi = nullptr;
 [[maybe_unused]] QOffscreenSurface* fallbackSurface = nullptr;   // OpenGL
-#if QT_CONFIG(vulkan)
+#ifdef COWKIT_X11_QRHI_VULKAN
 QVulkanInstance* vulkan = nullptr;
 #endif
 QShader vertShader, fragShader, hdrShader;   // [patched] 0.37.35.08: + hdrShader
@@ -224,7 +239,9 @@ const char* implName(QRhi::Implementation i)
 {
     switch (i) {
     case QRhi::D3D11: return "Direct3D 11";
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     case QRhi::D3D12: return "Direct3D 12";
+#endif
     case QRhi::Vulkan: return "Vulkan";
     case QRhi::OpenGLES2: return "OpenGL";
     case QRhi::Metal: return "Metal";
@@ -236,7 +253,9 @@ const char* implKey(QRhi::Implementation i)
 {
     switch (i) {
     case QRhi::D3D11: return "d3d11";
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     case QRhi::D3D12: return "d3d12";
+#endif
     case QRhi::Vulkan: return "vulkan";
     case QRhi::OpenGLES2: return "opengl";
     case QRhi::Metal: return "metal";
@@ -247,7 +266,9 @@ const char* implKey(QRhi::Implementation i)
 bool implOfKey(const QString& k, QRhi::Implementation& i)
 {
     if (k == QLatin1String("d3d11")) i = QRhi::D3D11;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     else if (k == QLatin1String("d3d12")) i = QRhi::D3D12;
+#endif
     else if (k == QLatin1String("vulkan")) i = QRhi::Vulkan;
     else if (k == QLatin1String("opengl") || k == QLatin1String("gl")) i = QRhi::OpenGLES2;
     else if (k == QLatin1String("metal")) i = QRhi::Metal;
@@ -264,16 +285,22 @@ QRhi* makeRhi(QRhi::Implementation i)
         QRhiD3D11InitParams p;
         return QRhi::create(QRhi::D3D11, &p);
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     case QRhi::D3D12: {
         QRhiD3D12InitParams p;
         return QRhi::create(QRhi::D3D12, &p);
     }
 #endif
-#if QT_CONFIG(vulkan)
+#endif
+#ifdef COWKIT_X11_QRHI_VULKAN
     case QRhi::Vulkan: {
         if (!vulkan) {
             vulkan = new QVulkanInstance;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             vulkan->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+#else
+            vulkan->setExtensions(QByteArrayList() << "VK_KHR_get_physical_device_properties2");
+#endif
             vulkan->setApiVersion(QVersionNumber(1, 0));   // (0 is not a valid Vulkan API version)
             if (!vulkan->create()) {
                 delete vulkan;
@@ -308,11 +335,12 @@ QRhi* makeRhi(QRhi::Implementation i)
 
 // a renderer on the CPU: QPainter is as fast there and simpler.  OpenGL does not always say
 // CpuDevice, so the known names count too (as the Consed Qt 6 line does)
-bool isSoftware(const QRhiDriverInfo& d)
+bool isSoftware(QRhi* r)
 {
-    if (d.deviceType == QRhiDriverInfo::CpuDevice)
+    bool cpu = false;
+    const QString n = QString::fromStdString(rhiDevice(r, &cpu)).toLower();
+    if (cpu)
         return true;
-    const QString n = QString::fromUtf8(d.deviceName).toLower();
     return n.contains(QLatin1String("llvmpipe")) || n.contains(QLatin1String("softpipe")) ||
            n.contains(QLatin1String("swiftshader")) || n.contains(QLatin1String("basic render")) ||
            n.contains(QLatin1String("warp")) || n.contains(QLatin1String("software"));
@@ -407,9 +435,9 @@ void decide()
                     notPossible += std::string(implName(i)) + " not possible: not available; ";
                     continue;
                 }
-                if (isSoftware(rhi->driverInfo()) && !software) {
+                if (isSoftware(rhi) && !software) {
                     notPossible += std::string(implName(i)) + " not possible: only a software renderer here (" +
-                                   rhi->driverInfo().deviceName.toStdString() + "); ";
+                                   rhiDevice(rhi) + "); ";
                     delete rhi;
                     rhi = nullptr;
                     continue;
@@ -423,7 +451,7 @@ void decide()
             if (notPossible.size() >= 2)
                 notPossible.resize(notPossible.size() - 2);
             if (useRhi)
-                info = std::string("QRhi: ") + implName(impl) + " on " + rhi->driverInfo().deviceName.toStdString() +
+                info = std::string("QRhi: ") + implName(impl) + " on " + rhiDevice(rhi) +
                        (notPossible.empty() ? "" : " (" + notPossible + ")");
             else
                 info = "QPainter (" + (notPossible.empty() ? std::string("no graphics API") : notPossible) + ")";
@@ -479,12 +507,55 @@ void deviceLost()
         stopRhi("the device was lost and could not be made again");
         return;
     }
-    info = std::string("QRhi: ") + implName(impl) + " on " + rhi->driverInfo().deviceName.toStdString() +
+    info = std::string("QRhi: ") + implName(impl) + " on " + rhiDevice(rhi) +
            " (started again after: the device was lost)";
     fprintf(stderr, "cowkit_x11: windows presented by %s\n", info.c_str());
 }
 
 }  // namespace
+
+// [patched] 0.39.19: Qt 5.15's QRhi does not tell the card's name: asked of the API itself
+std::string rhiDevice(QRhi* r, bool* onCpu)
+{
+    if (onCpu)
+        *onCpu = false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (onCpu)
+        *onCpu = r->driverInfo().deviceType == QRhiDriverInfo::CpuDevice;
+    return r->driverInfo().deviceName.toStdString();
+#else
+    std::string name;
+#if QT_CONFIG(opengl)
+    if (r->backend() == QRhi::OpenGLES2) {
+        r->makeThreadLocalNativeContextCurrent();
+        const auto* h = static_cast<const QRhiGles2NativeHandles*>(r->nativeHandles());
+        if (h && h->context)
+            if (const GLubyte* s = h->context->functions()->glGetString(GL_RENDERER))
+                name = reinterpret_cast<const char*>(s);
+    }
+#endif
+#ifdef COWKIT_X11_QRHI_VULKAN
+    if (r->backend() == QRhi::Vulkan && vulkan) {
+        const auto* h = static_cast<const QRhiVulkanNativeHandles*>(r->nativeHandles());
+        if (h && h->physDev) {
+            VkPhysicalDeviceProperties p;
+            vulkan->functions()->vkGetPhysicalDeviceProperties(h->physDev, &p);
+            name = p.deviceName;
+            if (onCpu)
+                *onCpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+        }
+    }
+#endif
+#ifdef Q_OS_WIN
+    if (r->backend() == QRhi::D3D11) {
+        const auto* h = static_cast<const QRhiD3D11NativeHandles*>(r->nativeHandles());
+        if (h && h->dev)
+            name = d3d11DeviceName(h->dev);
+    }
+#endif
+    return name.empty() ? "a graphics card" : name;
+#endif
+}
 
 bool rhiPresenting()
 {
@@ -505,7 +576,7 @@ void rhiForWidgets()
     done = true;
     if (!rhiPresenting())
         return;
-    const std::string device = rhi ? rhi->driverInfo().deviceName.toStdString() : std::string();
+    const std::string device = rhi ? rhiDevice(rhi) : std::string();
     delete rhi;
     rhi = nullptr;
     useRhi = false;
@@ -522,7 +593,11 @@ void setRhiStoppedHandler(void (*f)()) { stoppedHandler = f; }
 QSurface::SurfaceType rhiSurfaceType()
 {
     switch (impl) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     case QRhi::D3D11: case QRhi::D3D12: return QSurface::Direct3DSurface;
+#else
+    case QRhi::D3D11: return QSurface::OpenGLSurface;   // Qt 5's word for "not a raster window"; no OpenGL is made
+#endif
     case QRhi::Vulkan: return QSurface::VulkanSurface;
     case QRhi::OpenGLES2: return QSurface::OpenGLSurface;
     case QRhi::Metal: return QSurface::MetalSurface;
@@ -532,12 +607,15 @@ QSurface::SurfaceType rhiSurfaceType()
 
 void rhiPrepareWindow(QWindow* w)
 {
-#if QT_CONFIG(vulkan)
+#ifdef COWKIT_X11_QRHI_VULKAN
     if (impl == QRhi::Vulkan && vulkan)
         w->setVulkanInstance(vulkan);
-#else
-    (void)w;
 #endif
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && QT_CONFIG(opengl)
+    if (impl == QRhi::OpenGLES2)
+        w->setFormat(QRhiGles2InitParams::adjustedFormat());   // the context's: Qt 5 does not make them fit by itself
+#endif
+    (void)w;
 }
 
 const char* presentInfo()
@@ -547,6 +625,7 @@ const char* presentInfo()
 }
 
 struct RhiPresenter::Impl {
+    Enlarger enlarger;   // [patched] 0.39.14, requested by Forrest Cowcat
     QWindow* window = nullptr;
     QRhiSwapChain* sc = nullptr;
     QRhiRenderPassDescriptor* rp = nullptr;
@@ -591,7 +670,16 @@ void RhiPresenter::releaseResources()
 
 // [patched] 0.37.35.08, requested by Forrest Cowcat
 std::string rhiApiName() { return implName(impl); }
-bool rhiCanHdr() { return useRhi && (impl == QRhi::D3D11 || impl == QRhi::D3D12) && hdrShader.isValid(); }
+bool rhiCanHdr()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return useRhi && (impl == QRhi::D3D11 || impl == QRhi::D3D12) && hdrShader.isValid();
+#elif defined(COWKIT_X11_QT5_HDR)   // not_cowkit's Qt 5.15.2
+    return useRhi && impl == QRhi::D3D11 && hdrShader.isValid();
+#else
+    return false;
+#endif
+}
 
 bool RhiPresenter::setHdr(bool on, float sdrWhite, float peak)
 {
@@ -602,12 +690,14 @@ bool RhiPresenter::setHdr(bool on, float sdrWhite, float peak)
     if (on) {
         if (!rhi || !rhiCanHdr())
             return false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) || defined(COWKIT_X11_QT5_HDR)
         QRhiSwapChain* s = rhi->newSwapChain();
         s->setWindow(d->window);
         const bool ok = s->isFormatSupported(QRhiSwapChain::HDRExtendedSrgbLinear);
         delete s;
         if (!ok)
             return false;
+#endif
     }
     releaseResources();   // another format: made again with the next frame
     d->hdr = on;
@@ -655,19 +745,22 @@ bool RhiPresenter::present(const QImage& img, const QRegion& dirtyIn, const win3
     return true;
 }
 
-bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const win32rhi::Drawn* drawn)
+bool RhiPresenter::presentFrame(const QImage& picture, const QRegion& dirtyIn, const win32rhi::Drawn* drawn)
 {
+    QImage img = picture;
     QRegion dirty = dirtyIn;
     if (!d->sc) {
         d->sc = rhi->newSwapChain();
         d->sc->setWindow(d->window);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) || defined(COWKIT_X11_QT5_HDR)
         if (d->hdr)   // [patched] 0.37.35.08
             d->sc->setFormat(QRhiSwapChain::HDRExtendedSrgbLinear);
+#endif
         if (!d->vsync)
             d->sc->setFlags(QRhiSwapChain::NoVSync);
         d->rp = d->sc->newCompatibleRenderPassDescriptor();
         d->sc->setRenderPassDescriptor(d->rp);
-        if (!d->sc->createOrResize()) {
+        if (!makeOrResize(d->sc)) {
             releaseResources();
             if (!d->window->size().isEmpty())
                 stopRhi("its swap chain could not be made");   // [patched] 0.37.20
@@ -675,15 +768,23 @@ bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const
         }
         dirty = QRect(QPoint(0, 0), img.size());
     } else if (d->sc->currentPixelSize() != d->sc->surfacePixelSize()) {
-        if (!d->sc->createOrResize())
+        if (!makeOrResize(d->sc))
             return false;
     }
     if (d->sc->currentPixelSize().isEmpty())
         return true;   // minimized or not shown yet: nothing to draw into
 
+    // [patched] 0.39.14, requested by Forrest Cowcat: at 125%, 150% ... the picture made at the screen's size (core/enlarge.h)
+    const QSize pxNow = d->sc->currentPixelSize();
+    if (!drawn && wantsEnlarger(d->window->devicePixelRatio()) && picture.size() == d->window->size()) {
+        img = enlargedImage(d->enlarger, picture, pxNow, dirty);
+        if (img.isNull())
+            img = picture;
+    }
+
     QRhi::FrameOpResult r = rhi->beginFrame(d->sc);
     if (r == QRhi::FrameOpSwapChainOutOfDate) {
-        if (!d->sc->createOrResize())
+        if (!makeOrResize(d->sc))
             return false;
         r = rhi->beginFrame(d->sc);
     }
@@ -704,10 +805,10 @@ bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const
     static float v[16];
     if (!quad) {
         quad = rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(v));
-        quad->create();
+        makeIt(quad);
         sampler = rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
                                   QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
-        sampler->create();
+        makeIt(sampler);
         quadUploaded = false;
     }
     if (!quadUploaded) {
@@ -728,7 +829,7 @@ bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const
         if (canDraw() && rhi->isTextureFormatSupported(format, QRhiTexture::RenderTarget))
             flags = QRhiTexture::RenderTarget;   // [patched] 0.37.35.17: drawn on too
         d->tex = rhi->newTexture(format, img.size(), 1, flags);
-        if (!d->tex->create()) {
+        if (!makeIt(d->tex)) {
             delete d->tex;
             d->tex = nullptr;
             rhi->endFrame(d->sc);
@@ -738,7 +839,7 @@ bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const
         if (d->hdr) {   // [patched] 0.37.35.08
             if (!d->params) {
                 d->params = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 16);
-                d->params->create();
+                makeIt(d->params);
             }
             d->srb->setBindings({ QRhiShaderResourceBinding::sampledTexture(
                                       1, QRhiShaderResourceBinding::FragmentStage, d->tex, sampler),
@@ -748,7 +849,7 @@ bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const
             d->srb->setBindings({ QRhiShaderResourceBinding::sampledTexture(
                 0, QRhiShaderResourceBinding::FragmentStage, d->tex, sampler) });
         }
-        d->srb->create();
+        makeIt(d->srb);
         dirty = QRect(QPoint(0, 0), img.size());
         if (d->ps) {   // the pipeline's layout is the same; it is made against srb's layout
             delete d->ps;
@@ -767,7 +868,7 @@ bool RhiPresenter::presentFrame(const QImage& img, const QRegion& dirtyIn, const
         d->ps->setVertexInputLayout(layout);
         d->ps->setShaderResourceBindings(d->srb);
         d->ps->setRenderPassDescriptor(d->rp);
-        if (!d->ps->create()) {
+        if (!makeIt(d->ps)) {
             delete d->ps;
             d->ps = nullptr;
             rhi->endFrame(d->sc);

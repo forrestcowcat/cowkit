@@ -84,6 +84,7 @@ std::wstring label(const Item &r) {
 int measured(const std::wstring &s) {
     auto d=CreateCompatibleDC(nullptr);
     SIZE z{};
+    menuFont(d);
     if (!s.empty()) GetTextExtentPoint32W(d,s.c_str(),int(s.size()),&z);
     DeleteDC(d);
     return z.cx;
@@ -117,6 +118,7 @@ void ownDraw(HWND h,HMENU m,HDC d,RECT box,const Item &r,bool selected) {
     RestoreDC(d,saved);
 }
 void caption(HDC d,RECT r,const Item &item,bool selected) {
+    menuFont(d);
     SetBkMode(d,TRANSPARENT);
     SetTextColor(d,!usable(item) ? 0x808080 : selected ? 0xffffff : 0);
     auto tab=item.text.find(L'\t');
@@ -431,7 +433,7 @@ int mnemonic(Menu &p,UINT k) {
         auto &r=p.rows[i];
         for (size_t j=0;j+1<r.text.size();++j)
             if (r.text[j]==L'&' && r.text[++j]!=L'&' && usable(r) &&
-                std::towupper(r.text[j])==std::towupper(k)) return i;
+                std::towupper(r.text[j])==std::towupper(wint_t(k))) return i;
     }
     return -1;
 }

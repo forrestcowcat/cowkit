@@ -1,4 +1,4 @@
-# CowKit（猫包）0.39.12
+# CowKit（猫包）0.39.19
 
 [English](README.md) · 中文
 
@@ -56,7 +56,8 @@ Forrest Cowcat 自己设计的零件，命名空间 `cowkit::originals`，大多
 | `input/` | 控件不上屏、自己用显卡画界面时，把鼠标键盘交给那些控件；从 Windows 的键盘消息和 raw input 读按键 |
 | `settings/` | 程序的设置存哪里；便携模式 |
 | `app/` | 日志文件、崩溃报告（Windows）、放在用户目录里的程序数据 |
-| `system/` | 文件和路径、环境变量、用户的文件夹、带时区的时间、运行时加载 DLL 或 `.so`，都是 UTF-8，不要 Qt；不让屏幕休眠；给别人的窗口送按键；找界面卡在哪 |
+| `system/` | 文件和路径、环境变量、用户的文件夹、带时区的时间、运行时加载 DLL 或 `.so`，都是 UTF-8，不要 Qt；不让屏幕休眠；给别人的窗口送按键；找界面卡在哪；能定堆栈大小、实时优先级和名字的线程，信号量，自旋锁，等定时和网络的循环，随机编号（UUID） |
+| `containers/`、`data/`、`math/` | 链接在元素自己身上的链表；JSON 读成一棵树；分数，和 64 位整数不溢出的 v × n ÷ d。只要 C++17 |
 | `text/` | UTF-8 跟 UTF-16、Latin-1、系统编码互转；Base64、SHA-1、通配符、文件网址（不要 Qt） |
 | `signal/` | 不是 QObject 的类也能用的信号，可以有返回值（一个头文件） |
 | `dialog/` | Windows 自己的选色框；按对话框单位（DLU）排版 |
@@ -91,7 +92,7 @@ XEphem 的 Win32 版用的就是第二半。
 **MINE = MINE Is Not an Emulator。** 不装 X，胜似装 X。
 **不要 X server 的 libX11。** Motif / Xt / Xlib 程序不改源码，重新编译、链接它，就成了普通的桌面程序。窗口、画图、输入、剪贴板都由它接到本机系统上，画图按 X 服务器的像素规则算。
 
-- 窗口后端有两种：`QT`（Qt 6）和 `WIN32`（只在 Windows，可以完全不带 Qt）。
+- 窗口后端有两种：`QT`（Qt 6；加 `COWKIT_QT_MAJOR=5` 用 Qt 5.15）和 `WIN32`（只在 Windows，可以完全不带 Qt）。
 - 出图：QT 后端用 QRhi 或 QPainter；WIN32 后端用 Win32RHI 或 GDI。显卡不行时自动退回后一种。
 - `graphics/` 给 Motif 和 Win32 程序共用：性能显示、HDR、抗锯齿，还能让显卡直接画线和形状（MSAA）。
 - 顶层窗口可以选成 `QWidget`（`COWKIT_X11_QT_WINDOWS=WIDGET`），为的是放进安卓桌面。
@@ -139,7 +140,7 @@ Unix 程序搬到 Windows 时缺的 POSIX。
 在你的程序的 CMake 里：
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.12/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.19/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -167,7 +168,7 @@ cmake --build build_yours -j4
 - Direct3D 11 上可以交一批三角形，由显卡带 MSAA 画出来。
 - `win32rhi/qt/` 是给 Qt 5 / Qt 6 程序用的可选适配层。
 
-它可以单独用：`add_subdirectory(cowkit_0.39.12/win32rhi)`，链接 `CowKit::Win32RHI`。
+它可以单独用：`add_subdirectory(cowkit_0.39.19/win32rhi)`，链接 `CowKit::Win32RHI`。
 
 ## 怎么用
 
@@ -175,7 +176,7 @@ cmake --build build_yours -j4
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # 要 cowkit_juce_qt 时
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # 要 cowkit_originals 时
-add_subdirectory(third_party/cowkit_0.39.12)
+add_subdirectory(third_party/cowkit_0.39.19)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```
@@ -199,7 +200,7 @@ cowkit::juce::compareNatural( U"track 2", U"track 10" );   // 小于 0
 | `COWKIT_POSIX`、`COWKIT_POSIX_PRELUDE` | `cowkit_posix`、`cowkit_posix_prelude` | 不要 Qt；prelude 只在 Windows |
 | `COWKIT_WIN32` | `cowkit_win32_qt` | Windows 和 Qt |
 | `COWKIT_WIN32_XPTHUNK` | `cowkit_win32_xpthunk` | MinGW-w64 或 MSVC，不要 Qt |
-| `COWKIT_X11` | `cowkit_x11` | `COWKIT_X11_LIBX11_DIR`；QT 后端要 Qt 6 |
+| `COWKIT_X11` | `cowkit_x11` | `COWKIT_X11_LIBX11_DIR`；QT 后端要 Qt 6 或 Qt 5.15 |
 | `COWKIT_WINAPI` | `cowkit_winapi` | 只给 Windows 以外的系统；Qt 6，或 xcb |
 
 用哪个 Qt：在 Windows 上用的是 Qt 6.12。用 Qt 6.8 时，`cowkit_originals` 里的 `WidgetTreeInput_qt.cpp` 编不过，`cowkit_juce` 有两个测试文件也编不过；别的库没有这个问题。

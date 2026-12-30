@@ -114,7 +114,7 @@ LRESULT listProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &control, HDC d) {
             if (shift) { lo=std::min(k,c.anchor); hi=std::max(k,c.anchor); }
             for (int j=0;j<n;++j) {
                 bool value = (j>=lo && j<=hi) || (shift && ctrl && c.selected[j]);
-                changed |= c.selected[j]!=value;
+                changed |= (c.selected[j]!=0)!=value;
                 c.selected[j]=value;
             }
         } else if (toggle) {
@@ -170,7 +170,7 @@ LRESULT listProc(HWND h, UINT m, WPARAM a, LPARAM b, Control &control, HDC d) {
         }
         return LB_ERR;
     }
-    case WM_GETDLGCODE: return DLGC_WANTARROWS;
+    case WM_GETDLGCODE: return DLGC_WANTARROWS | DLGC_WANTCHARS;
     case LB_INITSTORAGE:
         if (i<0 || i>INT_MAX-n) return LB_ERR;
         c.items.reserve(n+i);

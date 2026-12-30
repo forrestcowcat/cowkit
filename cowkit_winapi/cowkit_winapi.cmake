@@ -18,9 +18,12 @@ endif()
 # [patched] CowKit 0.37.46, requested by Forrest Cowcat ("我不想 走qt 想走win32rhi那套 然后跑在Linux上"): what YOURS stands on.
 #   qt    Qt 6 Widgets (Linux, Android)
 #   xcb   Linux without Qt: xcb, FreeType + fontconfig, X.Org's mi, Win32RHI (Vulkan) or XPutImage
-set(YOURS_PLATFORM "qt" CACHE STRING "YOURS outside Windows: qt or xcb")
-set_property(CACHE YOURS_PLATFORM PROPERTY STRINGS qt xcb)
-if(NOT WIN32 AND YOURS_PLATFORM STREQUAL "xcb")
+#   mine  Linux: the xcb platform's files, but the X calls go to MINE (cowkit_x11, Qt 6), not to an X server (CowKit 0.39.18, requested by
+#         Forrest Cowcat): Win32 -> X -> Qt -> whatever Qt runs on, Wayland too.  Before this file: the target cowkit_x11
+#         (COWKIT_X11=ON, COWKIT_X11_BACKEND=QT)
+set(YOURS_PLATFORM "qt" CACHE STRING "YOURS outside Windows: qt, xcb or mine")
+set_property(CACHE YOURS_PLATFORM PROPERTY STRINGS qt xcb mine)
+if(NOT WIN32 AND YOURS_PLATFORM MATCHES "^(xcb|mine)$")
   include("${yroot}/xcb/xcb.cmake")
   return()
 endif()

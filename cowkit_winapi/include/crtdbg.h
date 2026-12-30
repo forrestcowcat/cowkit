@@ -16,3 +16,10 @@
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
 #pragma once
+#if defined(_MSC_VER) && !defined(__clang__)   // CowKit 0.39.15: on Windows it is the C runtime's, which <thread> and <mutex> ask for
+#include <../ucrt/crtdbg.h>
+#elif defined(_WIN32)
+#include_next <crtdbg.h>
+#else
+
+#endif

@@ -20,19 +20,44 @@
 // Dead keys and Compose (an accent and then its letter): NOT PORTED YET either.
 #include "platform.h"
 #include "../include/yours.h"
+#if !defined(_WIN32) && !defined(YOURS_ON_MINE)
 #include "../../win32rhi/x11/x_picture.h"
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <fcntl.h>
 #include <chrono>
+#include <utility>
+#ifdef _WIN32 // CowKit 0.39.15, requested by Forrest Cowcat: winx/, on Windows onto an X server
+#include "../winx/more.h"
+#else
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <utility>
+#endif
+#ifdef YOURS_ON_MINE
+void yoursMineWait(xcb_connection_t *, int ms); // winx/mine/xcb_on_mine.cpp
+extern "C" void CowkitX11Wake(void);
+#endif
 namespace yours::platform {
 static void askState(HWND h, bool on, const char *one, const char *two);
 namespace {
+#ifdef _MSC_VER   // CowKit 0.39.15: C4996
+const char *env(const char *name) {
+    static std::map<std::string, std::string> kept;
+    char *value = nullptr;
+    size_t n = 0;
+    if (_dupenv_s(&value, &n, name) || !value)
+        return nullptr;
+    auto &s = kept[name];
+    s = value;
+    free(value);
+    return s.c_str();
+}
+#else
+const char *env(const char *name) { return std::getenv(name); }
+#endif
 xcb_connection_t *c{};
 xcb_screen_t *screen{};
 xcb_atom_t protocols, closing, name, utf, kind, kindDialog, kindNormal;
@@ -49,7 +74,12 @@ struct View {
 std::map<HWND, View> views;
 xcb_get_keyboard_mapping_reply_t *keymap{};
 bool syncing{};
+#ifdef YOURS_ON_MINE // MINE waits
+#elif defined(_WIN32)
+HANDLE news[2]{}; // the X server has said something; another thread wakes this one up
+#else
 int bell[2]{-1, -1}; // a pipe: another thread wakes this one up
+#endif
 std::map<int, xcb_cursor_t> made; // CreateCursor
 xcb_timestamp_t lately{XCB_CURRENT_TIME}; // the last key's or button's time: what a selection is taken with
 std::deque<xcb_generic_event_t *> later; // read while the clipboard waited for its answer
@@ -366,11 +396,43 @@ xcb_atom_t atom(const char *s) {
     std::free(r);
     return a;
 }
+#ifdef YOURS_ON_MINE
+bool farAway() { return false; } // CowKit 0.39.18: there is no server at all
+#elif defined(_WIN32)
+bool farAway() { return true; } // always by the network's ways, also to this machine
+#else
 bool farAway() { return win32rhi::x11::farAway(c); }
+#endif
 Link link() {
     boot();
     return {c, screen, lately};
 }
+#if defined(YOURS_ON_MINE) && !defined(_WIN32) // CowKit 0.39.18
+static void listen(int ms) {
+    if (!socketFds().empty() && (ms < 0 || ms > 20)) // MINE waits for the windowing system only: the sockets are looked at in between
+        ms = 20;
+    yoursMineWait(c, ms);
+}
+#endif
+#ifdef _WIN32
+// Until the X server says something, wake() is called, or the time is over
+#ifdef YOURS_ON_MINE // CowKit 0.39.16, tier 5c: MINE waits for Windows' messages
+static void listen(int ms) { yoursMineWait(c, ms); }
+#else
+static void listen(int ms) {
+    WaitForMultipleObjects(2, news, FALSE, ms < 0 ? INFINITE : DWORD(ms));
+    long long happened[8]; // WSANETWORKEVENTS; asked for so that the event is ready for the next time
+    WSAEnumNetworkEvents(uintptr_t(xcb_get_file_descriptor(c)), news[0], happened);
+}
+#endif
+static void noServer(const std::wstring &why) {
+    std::fprintf(stderr, "YOURS: %s\n", utf8(why).c_str());
+    if (!env("YOURS_QUIET"))
+        if (auto own = windowsOwn<int (*)(HWND, LPCWSTR, LPCWSTR, UINT)>("MessageBoxW"))
+            own(nullptr, why.c_str(), L"X server", 0x10);
+    std::exit(1);
+}
+#endif
 xcb_generic_event_t *waitFor(const std::function<bool(const xcb_generic_event_t *)> &wanted, int ms) {
     auto end = GetTickCount64() + uint64_t(ms);
     xcb_flush(c);
@@ -383,17 +445,42 @@ xcb_generic_event_t *waitFor(const std::function<bool(const xcb_generic_event_t 
         auto now = GetTickCount64();
         if (now >= end || xcb_connection_has_error(c))
             return nullptr;
+#if defined(_WIN32) || defined(YOURS_ON_MINE)
+        listen(int(end - now));
+#else
         pollfd f{xcb_get_file_descriptor(c), POLLIN, 0};
         poll(&f, 1, int(end - now));
+#endif
     }
 }
 void boot() {
     if (c)
         return;
     int which = 0;
+#ifdef _WIN32
+#ifdef YOURS_ON_MINE
     c = xcb_connect(nullptr, &which);
+#else
+    long long room[64]; // WSADATA
+    WSAStartup(0x202, room);
+    const char *display = env("YOURS_DISPLAY"); // before DISPLAY: Wine has its own in that
+    if (!display || !*display)
+        display = env("DISPLAY");
+    if (!display || !*display)
+        display = "127.0.0.1:0";
+    c = xcb_connect(display, &which);
+    if (xcb_connection_has_error(c))
+        noServer(L"No X server answers at " + std::wstring(display, display + std::strlen(display)) +
+                 L".\n\nStart one first (VcXsrv: Multiple windows, Display number 0), or set DISPLAY to where it is.");
+    news[0] = WSACreateEvent();
+    news[1] = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    WSAEventSelect(uintptr_t(xcb_get_file_descriptor(c)), news[0], 1 | 32); // FD_READ, FD_CLOSE
+#endif
+#else
+    c = xcb_connect(nullptr, &which);
+#endif
     if (xcb_connection_has_error(c)) {
-        auto d = std::getenv("DISPLAY");
+        auto d = env("DISPLAY");
         std::fprintf(stderr, "YOURS: no X server (DISPLAY=%s)\n", d ? d : "");
         std::exit(1);
     }
@@ -409,8 +496,10 @@ void boot() {
     kindDialog = atom("_NET_WM_WINDOW_TYPE_DIALOG");
     kindNormal = atom("_NET_WM_WINDOW_TYPE_NORMAL");
     readKeys();
+#if !defined(_WIN32) && !defined(YOURS_ON_MINE)
     if (bell[0] < 0 && pipe2(bell, O_CLOEXEC | O_NONBLOCK))
         bell[0] = bell[1] = -1;
+#endif
     // Registered here, not a static object: this way it runs before Win32RHI's own statics go
     static bool once = !std::atexit(shutdown);
     (void)once;
@@ -437,7 +526,7 @@ namespace {
 // and every two seconds with YOURS_REPORT=1
 struct Away {
     using Clock = std::chrono::steady_clock;
-    const bool say = std::getenv("YOURS_REPORT") != nullptr;
+    const bool say = env("YOURS_REPORT") != nullptr;
     Clock::time_point left{}, since = Clock::now();
     double most = 0, last = 0;
     void back() {
@@ -467,18 +556,25 @@ void pump(int ms) {
     repaint();
     xcb_flush(c);
     if (xcb_connection_has_error(c)) {
+#ifdef _WIN32
+        noServer(L"The connection to the X server broke.");
+#endif
         std::fprintf(stderr, "YOURS: the connection to the X server broke\n");
         std::exit(1);
     }
     // repaint() may have read events into xcb's queue while it waited for an answer
     if (any || !ms || !later.empty() || drain())
         return;
+#if defined(_WIN32) || defined(YOURS_ON_MINE)
+    listen(ms);
+#else
     std::vector<pollfd> f{{xcb_get_file_descriptor(c), POLLIN, 0}, {bell[0], POLLIN, 0}};
     for (int fd : socketFds())
         f.push_back({fd, POLLIN, 0});
     poll(f.data(), nfds_t(f.size()), ms);
     char gone[64];
     while (bell[0] >= 0 && read(bell[0], gone, sizeof gone) > 0) {}
+#endif
     drain();
     repaint();
     xcb_flush(c);
@@ -502,8 +598,18 @@ void raise(HWND h) {
     xcb_flush(c);
 }
 void wake() {
+#if defined(_WIN32) || defined(YOURS_ON_MINE)
+#ifdef YOURS_ON_MINE
+    if (c)
+        CowkitX11Wake();
+#else
+    if (news[1])
+        SetEvent(news[1]);
+#endif
+#else
     char c = 0;
     if (bell[1] >= 0 && write(bell[1], &c, 1) < 0) {} // full: it will wake up anyway
+#endif
 }
 void makeCursor(int id, int hotX, int hotY, int w, int h, const std::vector<unsigned char> &seen, const std::vector<unsigned char> &white) {
     boot();

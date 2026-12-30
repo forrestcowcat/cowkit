@@ -18,6 +18,9 @@
 #pragma once
 // The registry (advapi32/registry.cpp, CowKit 0.38.09): a text file of the user's
 #include "windows.h"
+#if defined(_WIN32) && defined(__cplusplus)
+extern "C" {
+#endif
 using REGSAM = DWORD;
 using PHKEY = HKEY *;
 using LSTATUS = LONG;
@@ -40,3 +43,6 @@ LONG RegEnumKeyExW(HKEY, DWORD, LPWSTR, LPDWORD, LPDWORD, LPWSTR, LPDWORD, FILET
 #define ERROR_UNSUPPORTED_TYPE 1630
 LONG RegGetValueW(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, LPVOID, LPDWORD);
 LONG RegSetKeyValueW(HKEY, LPCWSTR, LPCWSTR, DWORD, LPCVOID, DWORD);
+#if defined(_WIN32) && defined(__cplusplus)
+}
+#endif

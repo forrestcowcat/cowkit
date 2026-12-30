@@ -55,13 +55,17 @@
 #include "graphics_qt.h"   // [patched] 0.37.43.00
 #include "rhipresent_qt.h"
 #include "surf_qt.h"
+#include "enlarge_qt.h"   // [patched] 0.39.14, requested by Forrest Cowcat
 
 #include <QApplication>
 #include <QCloseEvent>
 #include <QCursor>
+#include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QFocusEvent>
+#include <QIcon>
 #include <QImage>
+#include <QPixmap>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMdiSubWindow>
@@ -72,6 +76,7 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include <QWidget>
+#include <QWindow>
 #include <QtMath>
 
 #include <algorithm>
@@ -119,6 +124,28 @@ public:
         delete surf_;
     }
     Surf* surf_ = nullptr;
+    QPoint asked_;   // [patched] 0.39.18, requested by Forrest Cowcat: see setTopGeometry
+    bool usePosition_ = false, frameAt_ = false;
+    // [patched] 0.39.19, requested by Forrest Cowcat: some window managers took the place for the window's inside when it came with a new size
+    // (Openbox, now and then: the title bar was above the screen).  Once the frame is known: put right, within the first
+    // seconds only -- later it is where the user put it
+    void frameCheck()
+    {
+        if (!frameAt_ || !shownAt_.isValid() || shownAt_.elapsed() > 3000)
+            return;
+        QTimer::singleShot(150, this, [this]() {
+            QWindow* const w = isWindow() ? windowHandle() : nullptr;
+            if (!frameAt_ || !w || !w->isVisible() || (w->windowStates() & (Qt::WindowMinimized | Qt::WindowMaximized)))
+                return;
+            const QMargins m = w->frameMargins();
+            if (m.top() > 0 && w->y() == asked_.y() && corrected_ < 2) {
+                corrected_++;
+                w->setPosition(asked_ + QPoint(m.left(), m.top()));
+            }
+        });
+    }
+    QElapsedTimer shownAt_;
+    int corrected_ = 0;
 
     // where the window's inside is on the screen, in a frame or not
     QRect place() const { return QRect(mapToGlobal(QPoint(0, 0)), size()); }
@@ -168,8 +195,19 @@ protected:
         {
             QPainter p(this);
             p.setCompositionMode(QPainter::CompositionMode_Source);
-            for (const QRect& r : e->region())
-                p.drawImage(r, img, r);   // (a scaled screen: whole pixels, no smoothing)
+            QImage big;
+#ifndef Q_OS_ANDROID   // (there a pinch changes the scale all the time: whole pixels, as before)
+            if (wantsEnlarger(devicePixelRatio()) && img.size() == size()) {   // [patched] 0.39.14, requested by Forrest Cowcat
+                QRegion part = withEdges(e->region());
+                big = enlargedImage(enlarger_, img, (QSizeF(img.size()) * devicePixelRatio()).toSize(), part);
+                big.setDevicePixelRatio(devicePixelRatio());
+            }
+#endif
+            if (!big.isNull())
+                p.drawImage(QPointF(0, 0), big);   // (Qt lets only the region through)
+            else
+                for (const QRect& r : e->region())
+                    p.drawImage(r, img, r);   // (a scaled screen: whole pixels, no smoothing)
         }
         if (graphics_) {
             rest(laid, e->region());
@@ -182,7 +220,7 @@ protected:
         if (graphics_)
             graphics_->hideFloats();   // until it is shown again
     }
-    void moveEvent(QMoveEvent* e) override { QWidget::moveEvent(e); configured(); }
+    void moveEvent(QMoveEvent* e) override { QWidget::moveEvent(e); configured(); frameCheck(); }
     void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e); configured(); }
     void showEvent(QShowEvent* e) override { QWidget::showEvent(e); configured(); }
     void closeEvent(QCloseEvent* e) override
@@ -207,9 +245,13 @@ protected:
         delivering = outer;
         return r;
     }
-    void enterEvent(QEnterEvent* e) override
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    void enterEvent(QEnterEvent*) override
+#else   // [patched] 0.39.19
+    void enterEvent(QEvent*) override
+#endif
     {
-        Event ev = pointer(Ev::PointerIn, e->globalPosition(), QApplication::mouseButtons(), QApplication::keyboardModifiers());
+        Event ev = pointer(Ev::PointerIn, QCursor::pos(), QApplication::mouseButtons(), QApplication::keyboardModifiers());
         deliver(ev);
     }
     void leaveEvent(QEvent*) override
@@ -246,7 +288,11 @@ protected:
     QVariant inputMethodQuery(Qt::InputMethodQuery q) const override
     {
         switch (q) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
         case Qt::ImReadOnly: return !wantsText(xid_);   // [patched] 0.37.44.00: by itself only at a click in a text field
+#else
+        case Qt::ImEnabled: return wantsText(xid_);     // [patched] 0.39.19: Qt 5 has no ImReadOnly
+#endif
         case Qt::ImSurroundingText: return QStringLiteral(" ");
         case Qt::ImCursorPosition: case Qt::ImAnchorPosition: return 1;
         default: return QWidget::inputMethodQuery(q);
@@ -258,7 +304,7 @@ protected:
         for (int n = e->replacementLength(); n > 0 && self; --n)
             typed(0xff08, false);         // XK_BackSpace
         const QString text = e->commitString();
-        for (qsizetype i = 0; i < text.size() && self; ++i) {
+        for (int i = 0; i < static_cast<int>(text.size()) && self; ++i) {
             const char32_t c = text[i].unicode();
             if (c == '\n' || c == '\r')
                 typed(0xff0d, false);     // XK_Return
@@ -308,6 +354,7 @@ public:
             graphics_->closeFloat(v);
         again();
     }
+    Enlarger enlarger_;   // [patched] 0.39.14, requested by Forrest Cowcat
     bool pictureChanged_ = true;   // the X side drew since the last paint
 
 private:
@@ -359,7 +406,11 @@ private:
     {
         configured();   // the frame around it may have moved without a word
         Event ev = base(t);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         const QPointF pos = mapFromGlobal(global);
+#else
+        const QPointF pos = mapFromGlobal(QPoint((int)qFloor(global.x()), (int)qFloor(global.y())));
+#endif
         ev.x = (int)qFloor(pos.x());
         ev.y = (int)qFloor(pos.y());
         ev.rootX = (int)qFloor(global.x());
@@ -369,7 +420,7 @@ private:
     }
     void motion(QMouseEvent* e)
     {
-        Event ev = pointer(Ev::Motion, e->globalPosition(), e->buttons(), e->modifiers());
+        Event ev = pointer(Ev::Motion, screenPlaceOf(e), e->buttons(), e->modifiers());
         deliver(ev);
         e->accept();
     }
@@ -382,7 +433,7 @@ private:
         // X's state is from before the event: a press without its own button, a release with it
         Qt::MouseButtons before = e->buttons();
         if (press) before &= ~e->button(); else before |= e->button();
-        Event ev = pointer(press ? Ev::Press : Ev::Release, e->globalPosition(), before, e->modifiers());
+        Event ev = pointer(press ? Ev::Press : Ev::Release, screenPlaceOf(e), before, e->modifiers());
         ev.button = b;
         deliver(ev);
     }
@@ -493,9 +544,15 @@ Top newTop(unsigned long xid, int x, int y, int w, int h, bool bypassWm, bool us
     beforeWidgets();
     watchApp();
     TopWidget* t = new TopWidget(xid, bypassWm);
+    t->asked_ = QPoint(x, y);
+    t->usePosition_ = usePosition;
+    t->frameAt_ = usePosition && !bypassWm && y >= 0 && y < 30 && t->isWindow();
     t->surf_ = static_cast<Surf*>(newSurface(w, h, 24));
     scene::plain(static_cast<Surface>(t->surf_));
-    if (usePosition)
+    if (t->frameAt_) {   // the frame goes there (as backend_qt.cpp)
+        t->resize(w, h);
+        t->move(x, y);
+    } else if (usePosition)
         t->setGeometry(x, y, w, h);
     else
         t->resize(w, h);
@@ -515,15 +572,32 @@ void freeTop(Top t)
 }
 
 Surface topSurface(Top t) { return static_cast<TopWidget*>(t)->surf_; }
-void showTop(Top t, bool show) { static_cast<TopWidget*>(t)->setVisible(show); }
+void showTop(Top t, bool show)
+{
+    TopWidget* w = static_cast<TopWidget*>(t);
+    if (show && w->frameAt_ && !w->shownAt_.isValid())
+        w->shownAt_.start();   // [patched] 0.39.19: see frameCheck
+    w->setVisible(show);
+    if (show)
+        w->frameCheck();
+}
 void titleColors(bool, uint32_t, uint32_t) {}   // the frames are the desktop's
 void setTopTitle(Top t, const char* utf8) { static_cast<TopWidget*>(t)->setWindowTitle(QString::fromUtf8(utf8)); }
 
 void setTopGeometry(Top t, int x, int y, int w, int h)
 {
     TopWidget* tw = static_cast<TopWidget*>(t);
+    const bool again = QPoint(x, y) == tw->asked_;
+    tw->asked_ = QPoint(x, y);
     if (tw->isWindow()) {
-        tw->setGeometry(x, y, w, h);
+        if (again && tw->frameAt_) {   // as backend_qt.cpp
+            tw->resize(w, h);   // [patched] 0.39.19: as backend_qt.cpp
+        } else if (again && !tw->usePosition_) {
+            tw->resize(w, h);
+        } else {
+            tw->frameAt_ = false;
+            tw->setGeometry(x, y, w, h);
+        }
         return;
     }
     // in a frame: the frame is moved so that the inside comes to x, y; the size is the window's own (the desktop fits
@@ -546,6 +620,42 @@ void graphicsFloat(Top t, cowkit::graphics::View* v, bool on, int x, int y)
     static_cast<TopWidget*>(t)->floating(v, on, x, y);
 }
 
+// [patched] 0.39.16, requested by Forrest Cowcat
+int topState(Top t, int want)
+{
+    TopWidget* w = static_cast<TopWidget*>(t);
+    if (want == 1)
+        w->showMinimized();
+    else if (want == 2)
+        w->showMaximized();
+    else if (want == 0)
+        w->showNormal();
+    const auto s = w->windowState();
+    return (s & Qt::WindowMinimized) ? 1 : (s & Qt::WindowMaximized) ? 2 : 0;
+}
+
+// [patched] 0.39.18, requested by Forrest Cowcat (in the Android desktop's frames: NOT PORTED YET)
+void setTopOwner(Top t, Top owner)
+{
+    TopWidget* w = static_cast<TopWidget*>(t);
+    TopWidget* o = static_cast<TopWidget*>(owner);
+    if (!w->isWindow() || (o && !o->isWindow()))
+        return;
+    w->winId();   // makes windowHandle()
+    if (o)
+        o->winId();
+    if (w->windowHandle())
+        w->windowHandle()->setTransientParent(o ? o->windowHandle() : nullptr);
+}
+
+bool placesUnknown() { return QGuiApplication::platformName().startsWith(QLatin1String("wayland")); }
+
+void setTopIcon(Top t, int w, int h, const uint32_t* argb)
+{
+    const QImage i(reinterpret_cast<const uchar*>(argb), w, h, w * 4, QImage::Format_ARGB32);
+    static_cast<TopWidget*>(t)->setWindowIcon(QIcon(QPixmap::fromImage(i)));
+}
+
 void raiseTop(Top t) { static_cast<TopWidget*>(t)->raise(); }
 
 void topPosition(Top t, int& x, int& y)
@@ -558,7 +668,9 @@ void topPosition(Top t, int& x, int& y)
 void updateTop(Top t, const Rect& r)
 {
     static_cast<TopWidget*>(t)->pictureChanged_ = true;
-    static_cast<TopWidget*>(t)->update(QRect(r.x, r.y, r.w, r.h));
+    TopWidget* w = static_cast<TopWidget*>(t);
+    const int edge = wantsEnlarger(w->devicePixelRatio()) ? 1 : 0;   // [patched] 0.39.14, requested by Forrest Cowcat
+    w->update(QRect(r.x - edge, r.y - edge, r.w + 2 * edge, r.h + 2 * edge));
 }
 
 void setTopCursor(Top t, int glyph)

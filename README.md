@@ -1,4 +1,4 @@
-# CowKit 0.39.12
+# CowKit 0.39.19
 
 English · [中文](README.zh-CN.md)
 
@@ -56,7 +56,8 @@ Forrest Cowcat's own parts, in the namespace `cowkit::originals`. Most need Qt.
 | `input/` | Mouse and keyboard for widgets that are never shown because the program draws the interface on the graphics card; keys read from Windows' key messages and raw input |
 | `settings/` | Where a program keeps its settings; portable mode |
 | `app/` | A log file, crash reports (Windows), program data in the user's folder |
-| `system/` | Files, paths, environment variables, the user's folders, local time and loading a DLL or `.so`, all in UTF-8 and without Qt; keeping the screen awake; keys and mouse buttons for a foreign window; finding where the interface stalls |
+| `system/` | Files, paths, environment variables, the user's folders, local time and loading a DLL or `.so`, all in UTF-8 and without Qt; keeping the screen awake; keys and mouse buttons for a foreign window; finding where the interface stalls; threads with a stack size, a real-time priority and a name, a semaphore, a spin lock, a loop that waits for timers and sockets, random identifiers (UUID) |
+| `containers/`, `data/`, `math/` | A list whose links are in its elements; JSON read into a tree; fractions, and v × n ÷ d of 64-bit numbers without overflow. C++17 only |
 | `text/` | UTF-8 to and from UTF-16, Latin-1 and the system's encoding; Base64, SHA-1, wildcards, file URLs (no Qt) |
 | `signal/` | A signal for classes that are not a QObject, with return values (one header) |
 | `dialog/` | Windows' own colour dialog; layout in dialog units (DLU) |
@@ -91,7 +92,7 @@ XEphem's Win32 version uses the second half.
 **MINE Is Not an Emulator**: Motif Integration & Native Execution.
 **libX11 with no X server.** Recompile a Motif / Xt / Xlib program without changing its source, link it with this, and it is an ordinary desktop program. Windows, drawing, input and the clipboard go to the system it runs on, and drawing follows the X server's pixel rules.
 
-- Two window backends: `QT` (Qt 6) and `WIN32` (Windows only, can do entirely without Qt).
+- Two window backends: `QT` (Qt 6, or Qt 5.15 with `COWKIT_QT_MAJOR=5`) and `WIN32` (Windows only, can do entirely without Qt).
 - To the screen: the QT backend uses QRhi or QPainter, the WIN32 backend Win32RHI or GDI. When the graphics card cannot be used, the second of each pair takes over.
 - `graphics/` serves Motif and Win32 programs alike: a performance display, HDR, anti-aliasing, and lines and shapes drawn by the graphics card itself (MSAA).
 - Top-level windows can be `QWidget`s (`COWKIT_X11_QT_WINDOWS=WIDGET`), so that they fit into the Android desktop.
@@ -139,7 +140,7 @@ Two platform layers: `xcb` (Linux, no Qt: windows through xcb, text through Free
 In your program's CMake:
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.12/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.19/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -167,7 +168,7 @@ A graphics layer that puts a 32-bit picture from memory on a window, **with no Q
 - With Direct3D 11 you can hand it triangles, which the graphics card draws with MSAA.
 - `win32rhi/qt/` is an optional adapter for Qt 5 and Qt 6 programs.
 
-It can be used alone: `add_subdirectory(cowkit_0.39.12/win32rhi)`, then link `CowKit::Win32RHI`.
+It can be used alone: `add_subdirectory(cowkit_0.39.19/win32rhi)`, then link `CowKit::Win32RHI`.
 
 ## Using it
 
@@ -175,7 +176,7 @@ Put the whole folder in your project and switch on the layers you want in CMake 
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # for cowkit_juce_qt
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # for cowkit_originals
-add_subdirectory(third_party/cowkit_0.39.12)
+add_subdirectory(third_party/cowkit_0.39.19)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```
@@ -199,7 +200,7 @@ The usual switches. In a subdirectory all but `COWKIT_JUCE` are off by default:
 | `COWKIT_POSIX`, `COWKIT_POSIX_PRELUDE` | `cowkit_posix`, `cowkit_posix_prelude` | No Qt; the prelude is for Windows only |
 | `COWKIT_WIN32` | `cowkit_win32_qt` | Windows and Qt |
 | `COWKIT_WIN32_XPTHUNK` | `cowkit_win32_xpthunk` | MinGW-w64 or MSVC, no Qt |
-| `COWKIT_X11` | `cowkit_x11` | `COWKIT_X11_LIBX11_DIR`; the QT backend needs Qt 6 |
+| `COWKIT_X11` | `cowkit_x11` | `COWKIT_X11_LIBX11_DIR`; the QT backend needs Qt 6 or Qt 5.15 |
 | `COWKIT_WINAPI` | `cowkit_winapi` | For systems other than Windows; Qt 6, or xcb |
 
 Which Qt: on Windows it has been used with Qt 6.12. With Qt 6.8, `WidgetTreeInput_qt.cpp` in `cowkit_originals` does not compile, nor do two of `cowkit_juce`'s test files. The other libraries are not affected.
