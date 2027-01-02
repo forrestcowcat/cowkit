@@ -785,6 +785,10 @@ void sync(HWND h) {
     auto w = get(h);
     if (!w || w->parent || w->message)
         return;
+    // [patched] 0.39.22, requested by Forrest Cowcat: only the first one after an event is moved()'s own.  What follows in there is the
+    // program's (it answers WM_MOVE or WM_SIZE with another size, as Windows lets it): the X server is asked for it
+    const bool told = syncing;
+    syncing = bySystem = false;
     auto i = views.find(h);
     bool visible = w->style & WS_VISIBLE;
     if (!visible) {
@@ -851,14 +855,14 @@ void sync(HWND h) {
         xcb_change_property(c, XCB_PROP_MODE_REPLACE, v.x, atom("_MOTIF_WM_HINTS"), atom("_MOTIF_WM_HINTS"), 32, 5, hints);
     }
     const auto screenful = screenArea();
-    if (const bool all = v.bare && EqualRect(&r, &screenful); !syncing && all != v.all) { // the program's will, not what the window manager answers
+    if (const bool all = v.bare && EqualRect(&r, &screenful); !told && all != v.all) { // the program's will, not what the window manager answers
         v.all = all;
         if (v.mapped)
             askState(h, all, "_NET_WM_STATE_FULLSCREEN", nullptr);
         else if (auto one = atom("_NET_WM_STATE_FULLSCREEN"))
             xcb_change_property(c, XCB_PROP_MODE_REPLACE, v.x, atom("_NET_WM_STATE"), XCB_ATOM_ATOM, 32, all, &one);
     }
-    if (!syncing) {
+    if (!told) {
         uint16_t what = 0;
         uint32_t values[4];
         int n = 0;

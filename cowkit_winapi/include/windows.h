@@ -111,21 +111,25 @@ struct NMHDR {
     UINT code;
 };
 using LPNMHDR = NMHDR *;
-struct RECT {
+// [patched] 0.39.20, requested by Forrest Cowcat: the tags as in Windows' headers (a program may say "struct tagRECT;" itself)
+struct tagRECT {
     LONG left, top, right, bottom;
 };
+using RECT = tagRECT;
 using LPRECT = RECT *;
 using LPCRECT = const RECT *;
-struct POINT {
+struct tagPOINT {
     LONG x, y;
 };
+using POINT = tagPOINT;
 using LPPOINT = POINT *;
-struct SIZE {
+struct tagSIZE {
     LONG cx, cy;
 };
+using SIZE = tagSIZE;
 using WNDPROC = LRESULT(CALLBACK *)(HWND, UINT, WPARAM, LPARAM);
 using TIMERPROC = void(CALLBACK *)(HWND, UINT, UINT_PTR, DWORD);
-struct MSG {
+struct tagMSG {
     HWND hwnd;
     UINT message;
     WPARAM wParam;
@@ -134,6 +138,7 @@ struct MSG {
     POINT pt;
     DWORD lPrivate;
 };
+using MSG = tagMSG;
 using LPMSG = MSG *;
 struct WNDCLASSEXW {
     UINT cbSize, style;

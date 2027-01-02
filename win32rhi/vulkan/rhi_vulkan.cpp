@@ -4,7 +4,7 @@
 // Serialized UI thread. No GPU work reads a staging allocation after present returns.
 #include "../backend.h"
 #include "../frame.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -17,7 +17,7 @@
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
 #endif
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__CYGWIN__)
 #include "headers/vulkan_core.h"
 #include "headers/vulkan_xcb.h"
 #elif defined(COWKIT_USE_VULKAN_SDK)
@@ -35,7 +35,7 @@
 
 namespace win32rhi::vulkan {
 namespace {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 using Target = HWND;
 #define PLATFORM_COMMANDS(X) X(GetPhysicalDeviceWin32PresentationSupportKHR) X(CreateWin32SurfaceKHR)
 bool alive(HWND h) { return IsWindow(h); }
@@ -80,7 +80,7 @@ struct Functions {
     DEVICE_COMMANDS(DECL)
 #undef DECL
 } vk;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 HMODULE dll{};
 #else
 void* dll{};
@@ -108,7 +108,7 @@ std::string explain(Failure f) {
     return std::string(f.where) + " VkResult=" + std::to_string(f.code);
 }
 bool boot(bool software, std::string& why) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
     wchar_t path[MAX_PATH]{};
     constexpr wchar_t suffix[] = L"\\vulkan-1.dll";
     const UINT size = GetSystemDirectoryW(path, MAX_PATH);
@@ -132,7 +132,7 @@ bool boot(bool software, std::string& why) {
     auto ci = init<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
     ci.enabledExtensionCount = 2; ci.ppEnabledExtensionNames = ext;
     check(create(&ci,nullptr,&instance),"vkCreateInstance");
-#define LOAD(n) if (!(vk.n = pointer<PFN_vk##n>(get(instance,"vk" #n)))) { why = "missing vk" #n; return false; }
+#define LOAD(n) vk.n = pointer<PFN_vk##n>(get(instance,"vk" #n)); if (!vk.n) { why = "missing vk" #n; return false; }
     COMMANDS(LOAD)
 #undef LOAD
     uint32_t count = 0;
@@ -153,7 +153,7 @@ bool boot(bool software, std::string& why) {
         vk.GetPhysicalDeviceQueueFamilyProperties(candidate,&total,families.data());
         for (uint32_t i=0; i<total; ++i) {
             if (!(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
             if (!vk.GetPhysicalDeviceWin32PresentationSupportKHR(candidate,i)) continue;
 #endif  // xcb: asked per window, in openSurface()
             const float weight = 1.0f;
@@ -166,7 +166,7 @@ bool boot(bool software, std::string& why) {
             VkDevice tmp{};
             if (vk.CreateDevice(candidate,&dc,nullptr,&tmp) != VK_SUCCESS) continue;
             gpu=candidate; dev=tmp; family=i;
-#define LOAD(n) if (!(vk.n = pointer<PFN_vk##n>(vk.GetDeviceProcAddr(dev,"vk" #n)))) { why = "missing vk" #n; return false; }
+#define LOAD(n) vk.n = pointer<PFN_vk##n>(vk.GetDeviceProcAddr(dev,"vk" #n)); if (!vk.n) { why = "missing vk" #n; return false; }
             DEVICE_COMMANDS(LOAD)
 #undef LOAD
             vk.GetDeviceQueue(dev,i,0,&queue);
@@ -387,7 +387,7 @@ public:
         if (surface) vk.DestroySurfaceKHR(instance,surface,nullptr);
     }
     void openSurface() {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
         auto sc=init<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
         sc.hwnd=window; sc.hinstance=GetModuleHandleW(nullptr);
         VK(CreateWin32SurfaceKHR(instance,&sc,nullptr,&surface));
@@ -466,7 +466,7 @@ void stop() {
     if (dev && vk.DestroyDevice) vk.DestroyDevice(dev,nullptr);
     if (instance && vk.DestroyInstance) vk.DestroyInstance(instance,nullptr);
     dev={}; instance={}; gpu={}; queue={}; vk={};
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
     if (dll) FreeLibrary(dll);
 #else
     if (dll) dlclose(dll);
@@ -480,7 +480,7 @@ bool start(bool software,std::string& why) {
 }
 const char* info() { return description.c_str(); }
 Presenter* createPresenter(void* target,std::string& why) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
     const Target hwnd=static_cast<HWND>(target);
 #else
     const Target hwnd=target ? *static_cast<const NativeXcb*>(target) : Target{};

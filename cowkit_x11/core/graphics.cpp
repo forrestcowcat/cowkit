@@ -216,7 +216,8 @@ void graphicsViews(unsigned long top, std::vector<gfx::Placed>& out)
         Win* w = win(a->id);
         gfx::Rect r;
         if (w && topOf(w) && topOf(w)->id == top && seen(w, r))
-            out.push_back({ &a->view, r });
+            // [patched] 0.39.22, requested by Forrest Cowcat: what was drawn there, for FXAA to know the slanted lines
+            out.push_back({ &a->view, r, gfx::fxaaOn() ? scene::of(topSurface(topOf(w)->top), &a->view, { r.x, r.y, r.w, r.h }) : nullptr });
     }
 }
 
@@ -284,6 +285,10 @@ extern "C" int CowkitX11GraphicsView(unsigned long window, int mode)
             if (mine && t && (seen(me, r) || !on))
                 be::graphicsFloat(t->top, &mine->view, on, t->x + r.x + 24, t->y + r.y + 24);
         };
+        // [patched] 0.39.22, requested by Forrest Cowcat: what the program had drawn already is there as pixels only; for the shapes
+        // (the graphics card's MSAA, FXAA) it draws once more
+        if (scene::on())
+            exposeArea(w, 0, 0, w->w, w->h);
     }
     a->view.setPlace(mode == COWKIT_X11_GRAPHICS_CENTER ? gfx::View::TopCenter
                       : mode == COWKIT_X11_GRAPHICS_BOTTOM ? gfx::View::BottomRight : gfx::View::TopRight);   // [patched] 0.37.43.00

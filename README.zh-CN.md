@@ -1,4 +1,4 @@
-# CowKit（猫包）0.39.19
+# CowKit（猫包）0.39.34
 
 [English](README.md) · 中文
 
@@ -70,7 +70,7 @@ Forrest Cowcat 自己设计的零件，命名空间 `cowkit::originals`，大多
 #### 安卓
 `cowkit_originals/android/` 补 Qt Widgets 程序上安卓缺的东西：
 - 一个桌面，给每个窗口加上标题栏和边框，可以拖动、叠放、切换。
-- 触摸当鼠标：直接触摸和触摸板两种模式，长按是右键，双指是滚轮，另有中键。
+- 触摸当鼠标：直接触摸和触摸板两种模式，长按是右键，双指是滚轮（甩一下会接着滑，越来越慢），两指张开、捏合是放大缩小，手写笔就是鼠标（笔键是右键，手掌不算），另有中键。
 - 缩放和界面大小、屏幕上的控制台、壁纸。
 - 运行 APK 里自带的命令行程序，请求存储权限，把文件选择器给的地址换成真实路径。
 
@@ -94,8 +94,10 @@ XEphem 的 Win32 版用的就是第二半。
 
 - 窗口后端有两种：`QT`（Qt 6；加 `COWKIT_QT_MAJOR=5` 用 Qt 5.15）和 `WIN32`（只在 Windows，可以完全不带 Qt）。
 - 出图：QT 后端用 QRhi 或 QPainter；WIN32 后端用 Win32RHI 或 GDI。显卡不行时自动退回后一种。
-- `graphics/` 给 Motif 和 Win32 程序共用：性能显示、HDR、抗锯齿，还能让显卡直接画线和形状（MSAA）。
+- `graphics/` 给 Motif 和 Win32 程序共用：性能显示、HDR、抗锯齿（FXAA，哪种图形 API 都行），还能让显卡直接画线和形状（MSAA）。
 - 顶层窗口可以选成 `QWidget`（`COWKIT_X11_QT_WINDOWS=WIDGET`），为的是放进安卓桌面。
+- 用它编出来的程序可以从外面用，程序不改，也不用屏幕：它自己存截图（PNG）、导出窗口树和控件树（JSON），通过一个文件夹接收点击和按键（`COWKIT_X11_REMOTE`）。给测试、脚本和 AI 用，见 [cowkit_x11/remote](cowkit_x11/remote/README.md)。
+- 后端是能混接的三块：开窗（Qt 或 Win32）、画（QPainter 或 GDI）、送上屏（QPainter、QRhi、GDI、Win32RHI）。0.39.29：Qt 开的窗口可以由 Win32RHI 送上屏（`COWKIT_X11_PRESENT=win32rhi`）。0.39.30：Qt 开窗配 GDI 画（`-DCOWKIT_X11_DRAW=GDI`）。谁能配谁的表在 `cowkit_x11/cowkit_x11.cmake` 开头。
 
 要自备一份 libX11 源码树，用 `COWKIT_X11_LIBX11_DIR` 指过去；Motif 和 Xt 也由程序自己带。用不到的 X 扩展没有做，SHAPE 只有空壳。
 
@@ -140,7 +142,7 @@ Unix 程序搬到 Windows 时缺的 POSIX。
 在你的程序的 CMake 里：
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.19/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.34/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -168,7 +170,7 @@ cmake --build build_yours -j4
 - Direct3D 11 上可以交一批三角形，由显卡带 MSAA 画出来。
 - `win32rhi/qt/` 是给 Qt 5 / Qt 6 程序用的可选适配层。
 
-它可以单独用：`add_subdirectory(cowkit_0.39.19/win32rhi)`，链接 `CowKit::Win32RHI`。
+它可以单独用：`add_subdirectory(cowkit_0.39.34/win32rhi)`，链接 `CowKit::Win32RHI`。
 
 ## 怎么用
 
@@ -176,7 +178,7 @@ cmake --build build_yours -j4
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # 要 cowkit_juce_qt 时
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # 要 cowkit_originals 时
-add_subdirectory(third_party/cowkit_0.39.19)
+add_subdirectory(third_party/cowkit_0.39.34)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```

@@ -1,5 +1,214 @@
 # CowKit 改动记录
 
+## 0.39.34（2027-01-02）：还债第四笔：Win32 开窗，Qt 的 QRhi 送屏（后端三段表里最后一个空格）
+
+Requested by Forrest Cowcat（"任何一步 混接都可以"；"有现成方案的 不做"）。没有新写画图或送屏的代码，是把两样现成的接起来。
+- 新开关 `COWKIT_X11_WIN32_QRHI`（默认 OFF，MineW 照旧一点 Qt 不带）。打开时：Win32 开窗、画图不变，多编一个送屏的：Qt 的 QRhi。
+  运行时要它才用它：`COWKIT_X11_PRESENT=qt`。哪个图形 API 由 QRhi 自己那套规则定（`COWKIT_X11_RHI=<api>|off`、存下来的选择）。
+- 新文件 `cowkit_x11/qt/qrhi_on_hwnd_qt.cpp / .h`（一百来行）：
+  - 送屏的是 `qt/rhipresent_qt.cpp` 的 RhiPresenter，就是 Qt 开窗时用的那个（HDR、显卡自己画、放大都是它的）。
+  - HWND 用 `QWindow::fromWinId` 包成外来的 QWindow（`cowkit_originals/rhi/QrhiPresenter_qt.cpp` 早就这么干）。
+  - 对外是 `win32rhi.h` 的 Presenter 接口，所以 `win32/backend_win32.cpp` 送屏那一大段一行没改，只在"建送屏器"那一句上分了个岔。
+  - Qt 的应用对象：0.39.33 的那一处（`qt/app_qt.cpp` → `qt/ensure_app_qt.h`）。
+  - 是 `qt/win32present_qt.cpp`（Qt 开窗、Win32RHI 送屏，0.39.29）的镜像。
+- `qt/rhipresent_qt.cpp`：Win32 开窗时，设置存取和 `presentInfo()` 那六个函数让给 `backend_win32.cpp` 的（两边重名）；多一个 `qrhiInfo()`。
+  它往 stderr 说的那行在这种构建里改成 "Qt's QRhi, for the Win32 windows: ..."，"windows presented by ..." 仍由 backend_win32.cpp 说。
+- 不行的时候：QRhi 起不来（关了、没有那个 API），照原来的规则走 Win32RHI 或 GDI，那行字末尾写明为什么。设备丢了，QRhi 自己重建（最多 3 次），
+  那一帧再送一遍，继续用 QRhi。某一帧失败，QRhi 停下，窗口改由 GDI 送屏。
+- 头文件规矩（win32/ 不包含 Qt 的头文件）没破：新文件放在 qt/ 里，第一遍放在 win32/ 被 `check_headers.cmake` 拦下了。
+- 后端三段的表（`cowkit_x11.cmake` 开头）现在没有 NOT PORTED YET 了。
+- ctest 新四项（`_ckx_win32_qrhi` 时）：`cowkit_x11_xpresenttest_qrhi`、`_qrhi_lose`、`_qrhi_fail`、`_qrhi_off`。
+
+## 0.39.33（2027-01-01）：还债第三笔：Qt 的应用对象，只留一个地方创建
+
+Requested by Forrest Cowcat（"发现有邪度一高一低的 留 斜度高的 或者两者各取所邪"）。不加新功能。
+- 新文件 `cowkit_x11/qt/ensure_app_qt.h`（只有头文件，inline）：`ensureGuiApplication(名字, 选项, 自己的创建函数, &made)`。
+  程序已经有 QGuiApplication 就用它的；只有 QCoreApplication 就返回空；都没有才新建。
+- 原来三处各写各的，现在都问它：
+  - `cowkit_x11/qt/app_qt.cpp`（MINE）：名字、"Linux 上有 DISPLAY 就走 X 不走 Wayland"、"最后一个窗口关了不退出"搬了过去；
+    用 QApplication 还是 QGuiApplication、退出时怎么收拾，留在原处。
+  - `cowkit_motif/Xlib/XPresenter_qt.cpp`（XEphem 那条线的 Qt 送屏）：整个 `needApp` 换成一句。
+  - `cowkit_originals/rhi/QrhiPresenter_qt.cpp`（给不是 Qt 程序的程序用的 QRhi 送屏）：`ensureApplication` 换成一句。
+- **各取所邪**：保持进程原来的 DPI 设置，取的是 XPresenter_qt 的做法（设环境变量，而且用户自己设了 `QT_QPA_PLATFORM` 就不动）。
+  QrhiPresenter_qt 原来是塞一个 `-platform windows:dpiawareness=0` 参数，那会盖掉用户自己的设置。**这是这版唯一的行为变化**：
+  用 QrhiPresenter_qt 的程序，用户设了 `QT_QPA_PLATFORM` 的话现在听用户的。
+- 没动的：Consed 的 Win32 界面里给 QPainter 画图用的那个（`-platform offscreen`），那是 Consed 自己的、用途不一样；安卓桌面的 QApplication。
+- 构建清单没变（头文件）。用猫包的程序不用改。
+
+## 0.39.32（2027-01-01）：还债第二笔：Win32RHI 选哪个 API，只留一处
+
+Requested by Forrest Cowcat（"发现有邪度一高一低的 留 斜度高的 或者两者各取所邪"）。不加新功能。
+- `cowkit_motif/Xlib/XPresenter_win32rhi.cpp`：自己那份"先试哪个 API"的单子（0.38.x 写的）删了，改问
+  `cowkit_x11/present/choose_win32rhi.cpp`（MINE 的 Win32 窗口和 Qt 窗口用的同一份规则）。跟着得到的：
+  `COWKIT_X11_RHI` 不分大小写、前后空格不算（以前 ` D3D9 ` 会被当成"没有这个 API"）；自动时末尾多试一个 OpenGL ES；
+  `COWKIT_X11_RHI_TEST_REFUSE`（测试用）也认了；存下来的选择不在这次构建里时，原因里会写出来。
+  `cowkit_motif_core.cmake` 在 `COWKIT_MOTIF_PRESENT=WIN32RHI` 时多编 `present/choose_win32rhi.cpp` 一个文件。
+- 新测试 `cowkit_motif/tests/xpresenter_win32rhi_test.cpp`（`-DCOWKIT_MOTIF_CORE_TESTS=ON`，Windows）：这个文件以前没有
+  自己的测试，只有 XEphem 的 Win32 界面在用它。ctest 五项：自动、` D3D9 `、拒掉 d3d11、off、不认识的名字。
+- 用它的程序（XEphem）不用改代码；自己列源文件而不用 `cowkit_motif_core.cmake` 的，要加上那一个文件。
+
+## 0.39.31（2027-01-01）：还债：重复的轮子并掉
+
+Requested by Forrest Cowcat（"有现成方案的 不做"；"你检查一下  到现在你重复造过多少轮子   发现有邪度一高一低的 留 斜度高的 或者两者各取所邪"）。
+这版不加新功能。盘点全文在项目文档 cowkit_duplicate_wheels_audit.md；这版并掉其中三件，其余的后面几版接着并。
+
+- **PNG 只剩一个写法**。0.39.27 给 cowkit_x11 另写了一个 PNG 编码器（`cowkit_x11/core/png.cpp`），而猫包早就有一个：
+  `cowkit_winapi/windowscodecs/pictures.cpp`（0.38.09，还会读 PNG、写 JPEG）。两者各取所长，并进 pictures：
+  - 从 cowkit_x11 那份拿来的：每行在 None / Sub / Up 三种滤波里挑数最小的（原来只有 Up）；找重复用哈希链、看 48 处（原来只记最后一处）；CRC 查表；Adler 成段算。
+  - pictures 原有的留着：长度 / 距离码是算出来的，不查表；读 PNG；JPEG。
+  - 新入口 `pngOfPixels(xrgb, w, h, stride)`：32 位像素 0x00RRGGBB。`pngOf`（24 位 BGR）照旧，出来的文件现在更小。
+  - `cowkit_x11/core/png.cpp` 里的编码器删了，只剩两个文件小函数；它把 pictures.cpp 换个名字空间编进来（`#define yours cowx11_pictures`），
+    所以同时带 YOURS 和 cowkit_x11 的程序（Win32 界面接 MINE）不会有重名。
+  - 大小（同一张图）：Consed 主窗口 540×790，41009 → 24608 字节；渐变 300×200，3548 → 1966；纯噪点 97×61，18836 → 18854。
+- **Qt 窗口上的 Win32RHI（0.39.29 的 `qt/win32present_qt.cpp`）从 `win32rhi/qt/rhi_qt.cpp` 学了一手**：Qt 要销毁原生窗口时（`SurfaceAboutToBeDestroyed`）
+  先放掉旧 HWND 上的交换链，下次送屏在新 HWND 上重建。原来没管。长法不变（长在 MINE 自己的窗口上：那个窗口得自己收键盘鼠标，换不成 rhi_qt 的 Window 类）。
+- **读环境变量那一行**：`rhipresent_qt.cpp` 和 `win32present_qt.cpp` 各有一份，并成 `envLower()`。
+- 没动：Linux / 安卓的行为；MineW；各种送屏打印的字。
+
+## 0.39.30（2027-01-01）：第二种混接：Qt 开窗 + GDI 画
+
+Requested by Forrest Cowcat（"还能推进吗？"）。接着 0.39.29 的三块。
+
+- **Qt 开窗 + GDI 画**：`-DCOWKIT_X11_DRAW=GDI`（或 `GDI_QPAINTER`：GDI 画，QPainter 对照）配 Qt 窗口。Windows 和 Cygwin；QWINDOW 窗口。
+  画那块用的就是 MineW 的 `win32/draw_gdi.cpp`、`draw_gdi_only.cpp`，一行没改。
+  - `qt/backend_qt.cpp` 以前直接伸手拿画那块的 QImage（`surf_->img`），所以只认 QPainter。现在配 GDI 时它不知道 surface 是什么，
+    只向画那块要像素（`surfaceBits`），原地当 QImage 看，不拷贝。配 QPainter 时代码走原来那几行，没动。
+  - Qt 要看这些像素（送屏、选项窗口的图），所以 GDI 把最高字节保持 255（`gdi::keepTopByte`，跟 GDI_QPAINTER 桥一样）。
+- **新 `qt/app_qt.{h,cpp}`**：Qt 的应用对象（QGuiApplication）和退出时的清理。原来做在 QPainter 画那块里（`qt/draw_qt.cpp` 的 drawInit）；
+  Qt 窗口配 GDI 画时那个文件不编，就没人建应用对象了。原样搬出来，谁用 Qt 谁要。`draw_qt.cpp` 改成调它，行为不变。
+- 送上屏三种都能接在它后面：QPainter、QRhi、Win32RHI。"Qt 开窗 + GDI 画 + Win32RHI 送上屏"是三块各取一家。
+- 配对表（`cowkit_x11.cmake` 开头）还剩一格 NOT PORTED YET：Win32 开窗 + QRhi 送上屏。
+- 没动：Linux、安卓；MineW；MineQ 的默认（QPainter 画）。
+
+## 0.39.29（2027-01-01）：MINE 的后端拆成三块；第一种混接：Qt 开窗 + Win32RHI 送上屏
+
+Requested by Forrest Cowcat（"任何一步 混接都可以"；"那你就把猫包结构调整一下"）。
+
+- **三块**：开窗（Qt / Win32）、画（QPainter / GDI）、送上屏（QPainter、QRhi / GDI、Win32RHI）。前两块 0.37.11 就分开了；
+  送上屏一直焊在开窗那块里，这版开始往外拆。
+- **新文件夹 `cowkit_x11/present/`**：送上屏里不属于任何一种窗口的东西。第一件：`choose_win32rhi.{h,cpp}`，"Win32RHI 用哪个 API、按什么顺序试"。
+  这段原来在 `win32/backend_win32.cpp` 里（0.37.19 起），原样搬出来，Win32 窗口和 Qt 窗口现在用同一份。
+  头文件规则（check_headers.cmake）管到它：不许有 Qt 头、X 头。
+- **第一种混接，`qt/win32present_qt.{h,cpp}`**：Qt 开的窗口，由 Win32RHI 送上屏（拿 Qt 窗口的 HWND）。Windows 上，和 Cygwin 上 Qt 的窗口是 Windows 自己的时候
+  （菲猫包的 qt5152_cygwin）。QWINDOW 那种窗口；QWidget 那种没接。
+  - 运行时选：`COWKIT_X11_PRESENT=win32rhi | qt | auto`。不设（auto）：`COWKIT_X11_RHI` 点了只有 Win32RHI 才有的 API（d3d9；Qt 5 上还有 d3d12）就走 Win32RHI，别的照旧走 Qt。
+  - API 照 `COWKIT_X11_RHI`、存下的选择、自动（D3D11 起）那套老规则。
+  - 起不来：Qt 照旧送，stderr 说原因。运行中任何一次送屏失败：全部窗口改 QPainter。
+  - 这条路上 NOT PORTED YET：丢了设备重建（现在直接退 QPainter）、HDR、"显卡自己画"、125% / 150% 的平滑放大（现在是显卡拉伸）。菜单和提示框照旧 QPainter。
+- **CMake 三个开关的名字**：`COWKIT_X11_WINDOWS`（= 原来的 `COWKIT_X11_BACKEND`）、`COWKIT_X11_DRAW`（= 原来的 `COWKIT_X11_WIN32_DRAW`），老名字照用；
+  送上屏是"编进哪些"（`COWKIT_X11_RHI`、`COWKIT_X11_WIN32RHI`，后者现在对 Qt 窗口也管用）加运行时选。谁能配谁的表在 `cowkit_x11.cmake` 开头。
+- 还不能配的（FATAL_ERROR 或表里写 NOT PORTED YET）：Qt 开窗 + GDI 画；Win32 开窗 + QRhi 送上屏。
+- 没动：Linux、安卓（没有 Win32 那一半，代码不编进去）；MineW 说的每一行字跟以前一样。
+- 新测试（Qt 窗口且编了 Win32RHI 时）：`cowkit_x11_xpresenttest_win32rhi`、`_win32rhi_d3d9`、`_win32rhi_fail`。
+
+## 0.39.28（2027-01-01）：遥控文件夹里多一个 log.txt
+
+Requested by Forrest Cowcat（"加啊"）。
+
+- **`log.txt`**：`COWKIT_X11_REMOTE` 的文件夹里，每做完一轮就往后追加：时间、每条命令、每条的结果。猫包自己从不清空它。
+- 命令是原样的行，时间和结果是 `#` 开头的行，而 `command.txt` 本来就跳过 `#` 行：**把 log.txt（或其中一段）复制成 command.txt 就是重放**。轮与轮之间隔了多久不重放（时间写在 `#` 行里，要等就自己加 `wait`）。
+- 点击记的是坐标，不记点的是哪个控件：猫包不猜。
+- `COWKIT_X11_REMOTE_LOG=0`：不写。
+- `xremotetest` 多一项（18 项）。
+
+## 0.39.27（2027-01-01）：MINE 的程序能从外面用了：存 PNG、导出窗口树和控件树、遥控
+
+Requested by Forrest Cowcat（"缺的只有"导出控件树"和"存 PNG"这两样。  这你是不也能补一下了？"）。外号 MineAI（Motif Is Now AI-accessible）。
+
+- **`CowkitX11SavePng(window, path)`**：一个窗口的图，或者（window 为 0）整个屏幕：所有显示着的顶层窗口按层叠顺序拼在一起，图上的像素就是屏幕坐标。PNG 是自己写的（`core/png.cpp`：deflate 固定码表 + 找重复），不靠 zlib，也不靠 Qt，所以每个后端都有。
+- **`CowkitX11SaveWindows(path)`**：X 窗口树的 JSON：屏幕大小、指针、焦点、每个窗口的 id、标题、位置、大小、是否显示。
+- **`CowkitX11SaveWidgets(path)`**：控件树的 JSON。Motif 的在 `cowkit_x11/xm/widgets_xm.cpp`：名字、类、屏幕上的位置、标签、值、开关状态、列表的项、菜单没打开时的内容；gadget 也有。这个文件要程序自己的 Xt / Motif 头文件，所以不在库里：程序把 `${COWKIT_X11_XM_WIDGETS_SOURCE}` 加进自己的源文件，它在 main() 之前自己登记。
+- **`COWKIT_X11_REMOTE=<文件夹>`**：程序一行不改、不重编，就能从外面用。往文件夹里放 `command.txt`（截图、导出、移动、点击、按键、打字、等待、提窗口），程序在自己的事件循环里照做，写回 `result.txt`。没有这个环境变量时，程序里什么都不多。命令表在 `include/cowkit_x11.h`，说明在 `cowkit_x11/remote/README.md`。
+- `cowkit_x11/remote/cowkit_remote.py`：Python 的小模块（只用标准库），脚本和 AI 用它。
+- 不用屏幕、不用 X server（Qt 后端配 `QT_QPA_PLATFORM=offscreen`）；Qt、Win32 两个后端，Linux、Windows、Cygwin 都一样。
+- 新测试 `xremotetest`（进了 ctest）。
+- 0.39.26 漏改的：`CMakeLists.txt` 里 project 的版本号还是 0.39.25，现在是 0.39.27。
+- NOT PORTED YET：显卡自己画的窗口（"draw": "gpu"）截下来的是 X 的那份；Motif 以外的控件库；程序之间的拖放。
+
+## 0.39.26（2027-01-01）：Cygwin 上的 MineQ：Qt 的窗口是 Windows 自己的时候，该有的都有
+
+Requested by Forrest Cowcat（"Cygwin 编mineQ 我也想强行对齐5.15"、"确切地说5.15.2"、"就好比 我 给它强兼  rhi 一个道理"）。
+
+- **`COWKIT_X11_BACKEND=QT` 在 Cygwin 上**，配菲猫包 0.3.9 的 Qt 5.15.2（`not_cowkit_qtbase/5.15.2/cygwin`：Cygwin 程序，Qt 的 windows 平台插件，不要 X server）：
+  - `qt/hwnd_qt.h`（新）：这个程序的 Qt 窗口是不是 Windows 自己的（HWND）。Windows 上永远是；Cygwin 上运行时问 Qt（它自带的 Qt 是 xcb 的，窗口是 X 的）。
+  - QRhi 的 **Direct3D 11**：Cygwin 上那份 Qt 有 `QtGui/qrhid3d11.h` 就编进来，窗口是 HWND 才用（`qt/qrhi_qt.h` 的 `COWKIT_X11_QRHI_D3D11`）。
+  - HDR 的查询、标题栏的颜色（`graphics/gfxwin_win32.cpp`）：Cygwin 的 QT 后端也编、也用。
+- Windows、Linux、安卓上编出来的东西没变：改的几处 `#ifdef` 在那里的值跟以前一样。
+- NOT PORTED YET（Cygwin 的 QT 后端）：OpenGL、Vulkan（那份 Qt 没编 OpenGL）；Direct3D 9、12。
+- 用它的第一个程序：Consed 29.4.0.140 的 Motif 界面（`-DCONSED_CYGWIN_WINDOWS=QT`）。
+
+## 0.39.25（2026-12-31）：cowkit_c_names.h 多认两个名字
+
+Requested by Forrest Cowcat（"做3"：Consed 自带 X server 那版的第三方警告）。
+
+- `cowkit_c_names.h`：加 `_snprintf`；`fscanf` 对所有库都生效（以前要定义 `COWKIT_C_NAMES_PROGRAM`）。跟 UCRT 自己的内联写法一样的调用，行为不变，MSVC 不再报 C4996。
+
+## 0.39.24（2026-12-31）：xscreenstest 在真 Windows 上能过了；Vulkan 的警告
+
+Requested by Forrest Cowcat（他的 Motif 报告：54 个测试过 52 个，没过的是 `xscreenstest`、`xscreens_gditest`；51 条 C4706）。
+
+- **`xscreenstest`**：测试只是告诉窗口"你到 150% 的屏幕上了"，窗口其实没动，边框和标题栏还是原来那么大；后端按 150% 的边框算，里面就大出几个像素。`COWKIT_X11_DPI=screens`（只给测试用）现在按真的边框算。平常运行的不变：真换了屏幕，Windows 会把边框也换掉。
+- `win32rhi/vulkan/rhi_vulkan.cpp`：`LOAD` 先赋值再判断，MSVC 的 C4706 没有了。
+
+## 0.39.23（2026-12-31）：MINE 能用 Cygwin 编了，窗口走 Windows 的
+
+Requested by Forrest Cowcat（"Cygwin 编 MINE  那就再补一条腿吧 走windows那套"）。
+
+- **`COWKIT_X11_BACKEND=WIN32` 在 Cygwin 上也行**（`COWKIT_X11_WIN32_DRAW=GDI`，不要 Qt，不要 XWin）。Cygwin 程序是 Unix 程序，又能调 Windows：X 那一边照 Linux 的编法，用 Cygwin 的 C 库；窗口、GDI、Win32RHI（Direct3D 11 / 12 / 9、OpenGL、Vulkan）照 Windows 的编法。
+  - 源码里 `_WIN32` 的判断，用到 Windows 函数的地方加上了 `__CYGWIN__`。
+  - 路径：`programDir()` 给 `/cygdrive/...` 这种；`COWKIT_X11_SETTINGS_INI` 换算成 Windows 的再交给 Windows。
+  - 环境变量用 C 库的。Cygwin 的 `setenv`，Windows 的 `GetEnvironmentVariable` 看不见；开始时同步一次给 Win32RHI 用。
+- 用它的第一个程序：Consed 29.4.0.135 的 Motif 界面。
+
+## 0.39.22（2026-12-31）：MINE 有 FXAA 了；修了 MINE 和 YOURS 各一处
+
+Requested by Forrest Cowcat（"做3 和4"：Consed 的 Motif 界面缺的 FXAA；Win32 界面走 X 时每块屏幕自己的比例）。
+
+- **FXAA**（选项 `fxaa`，环境变量 `COWKIT_GRAPHICS_FXAA`）：画好以后把斜线、曲线的锯齿抹平。字、方框、横线竖线、图片一个像素都不动。
+  - 在 `graphics/gfxhud.cpp` 的 `Composer` 里用 CPU 做，所以 GDI、Win32RHI、QPainter、QRhi 四条路都有，不挑图形 API；125%、150% 的屏幕也行（那时 MSAA 用不了）。算法跟 Win32RHI 的 Direct3D 11 着色器一样，但只用在斜的东西旁边。
+  - 哪里有斜的东西：查 `Scene`（`Scene::slanted`，新）。
+  - 只管交给 `CowkitX11GraphicsView` 的窗口。`draw` 是 `gpu` 而且显卡真在画的时候不用它（那是 MSAA 的事）。打开以后要让程序重画一遍，跟换 `draw` 一样。
+  - `XGetImage` 拿到的还是原样的像素。只改了一小块时，周围 3 个像素也重算、重新显示。
+- **窗口登记以前画好的东西也抹**：`CowkitX11GraphicsView` 登记时，如果 MSAA 或 FXAA 开着，让程序再画一遍。以前头一遍画的一直带锯齿，直到下次重画。
+- **MINE 的 WIN32 后端：改大小的时候窗口不再往右下挪**。程序自己定过位置的窗口，每次只改大小，都会多偏一个边框和标题栏。
+- **YOURS：在 `WM_MOVE` / `WM_SIZE` 里再改自己的大小，现在算数了**。窗口是用户拖动的时候，以前这种要求被当成回声扔掉。
+- `gfx::Placed` 多了 `scene`；自己拼 `Placed` 的程序不填就没有 FXAA。`cowkit_motif` 的 `XCanvas` 还没填：NOT PORTED YET。
+
+## 0.39.21（2026-12-31）：YOURS 接 MINE 上安卓；两指甩一下，画面自己接着滑；手写笔
+
+Requested by Forrest Cowcat（"再做安卓 做一个 mine win32 那条"，"要是剪辑 能两个手指 放大 缩小 然后 能滑动 那就太秀了"，"再加上手写笔支持"）。
+
+- **安卓：一个 Win32 程序做成 APK**（`YOURS_PLATFORM=mine`，安卓上自动选它）：Win32 → YOURS → MINE → Qt 6 → 安卓。窗口在 `cowkit_originals/android` 的手机桌面里。用它的第一个程序是 Consed 29.4.0.131。
+  - 字体：`winx/mine/fonts_android.cpp`（新）从 `/system/fonts` 找，彩色表情也有；`YOURS_FONT_DIR` 换地方。Linux 上找字体的代码搬到 `xcb/fonts.cpp`。
+  - 选文件、打开文件：`winx/mine/programs_qt.cpp`（新）用系统自己的窗口。Linux 上想用它：`YOURS_MINE_QT_DIALOGS=ON`。
+  - 显卡：窗口经过 Qt 的 QRhi，安卓上是 Vulkan。**NOT PORTED YET**：Win32RHI 自己在安卓窗口上的 Vulkan（`VK_KHR_android_surface`）。
+  - 编安卓版要有 `x86_64-w64-mingw32-windres`（读 .rc 用）。
+- **两指甩一下接着滑**（`androidInput_qt.cpp`，触摸板模式）：两指滑动，抬起时还在动，滚轮就接着走，越来越慢；碰一下屏幕停，这一下不算点击。先停住再抬手，不会滑。`Touch > Keep Scrolling After a Flick (2 Fingers)` 能关。
+- **手写笔**（`androidInput_qt.cpp`，两种触摸模式都行；"再加上手写笔支持"）：笔尖在哪，鼠标就在哪。
+  - 笔尖 = 左键，按住笔上的键 = 右键，橡皮那头 = 中键；`Touch > Pen Button` 可以对调右键和中键。笔键的新旧两种编号都认（安卓 6 起是 0x20，Qt 原样交上来，自己不认）。
+  - 悬停 = 鼠标移动（Qt 自己就有）。笔尖按着抖几个像素不算拖动；连点两下，第二下按第一下的位置算，双击点得准。
+  - 笔在的时候手掌碰屏幕不理；手指划到一半笔落下来，手指那个动作就算完了。
+  - `dAndroidPenPressure_qt()`（新）：笔尖现在压多重，给以后要画画的程序。倾角、旋转 NOT PORTED YET（Qt 的安卓插件不交上来）。
+- 两指慢慢滑，不到一个像素的部分以前丢掉了，现在攒着。
+- YOURS 接 MINE 的时候，告诉 MINE 焦点在不在输入框里（`CowkitX11SetWantsText`）：在输入框里才弹手机键盘。
+- `JsonTree`：`read` 改名 `readValue`（跟安卓 C 库的 `read` 撞名）。
+- 窗口的显示信息：短名字从 "QRhi: " 后面取，不管它在哪。
+
+## 0.39.20（2026-12-30）：每块屏幕自己的比例；MINE 在真 Windows 的 Qt 5 上修好四处
+
+Requested by Forrest Cowcat（"两块屏幕比例不同：没做。 这个先做吧"，"有bug  在contig list里随便点一个 出现了 search for string"）。
+
+- **MINE 的 WIN32 后端，每个窗口跟着它那块屏幕的比例走**（Windows 10 1703 起；Qt 的两个后端本来就会）。拖到比例不同的屏幕上，窗口按新比例放大缩小，X 那边看到的大小不变；菜单按弹出它的窗口的比例。
+  - `COWKIT_X11_DPI=system`：回到以前，所有屏幕一个比例。`=screens`：测试用。写了 `COWKIT_X11_SCALE` 或 `CowkitX11SetScale` 的，照旧只用那一个。
+- **点穿了**：两个窗口叠着，点上面那个，下面的窗口也收到点击。现在先认收到点击的那个窗口。
+- **静态 Qt 5（MSVC）编不过**：Qt 5 把登记插件的文件塞进每个目标，跟 `X11/Xthreads.h` 撞上。现在只有程序带它们。自己的库也用 X11 头文件的，照着 `cowkit_x11.cmake` 里那一行写。
+- **静态 Qt 退出时崩溃**：X 程序用 `exit()` 收场，那时候静态 Qt 已经拆了一半。现在只把剪贴板的内容留给 Windows，别的不动。
+- **剪贴板**：有人贴的时候才读。以前别的程序每复制一次就读一次，那个程序还占着的话，控制台报 "Unable to obtain clipboard"。
+- **YOURS**：`RECT`、`POINT`、`SIZE`、`MSG` 的结构名跟 Windows 头文件一样了（`tagRECT` ……），程序自己写 `struct tagRECT;` 也编得过。README 的标题和路径跟上版本号。
+- 警告：C4706 五处，`QString` 的一处。`make_shaders_qt5.sh` 有了可执行位。
+- **测试**：`xexittest`（不关 display 就 `exit()`）、`xscreenstest`（窗口换到 125%、150%、200% 再回来，WIN32 后端）；`xgraphicstest` 能用 MinGW 编了。
+- **查过、没查过**：见 TESTS.md。
+
 ## 0.39.19（2026-12-30）：MINE 也能用 Qt 5.15，RHI 一起接上；MSVC 的三处修补
 
 Requested by Forrest Cowcat（"那你把mine加上qt5 的支持吧 先拿consed29溜溜"，"qt5 现在都有rhi了 不接上mine 感觉猫生不完整"）。

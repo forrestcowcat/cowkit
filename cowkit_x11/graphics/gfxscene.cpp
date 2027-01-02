@@ -574,6 +574,84 @@ void Scene::copy(const Scene& from, const Rect& src, int dx, int dy, const Clips
     ++serial_;
 }
 
+// [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): what FXAA is for.  Rectangles, upright and level lines, text and
+// pictures are whole pixels already
+void Scene::slanted(const Rect& r, std::vector<uint8_t>& m) const
+{
+    m.assign(size_t(r.w) * size_t(r.h), 0);
+    auto fill = [&](const Rect& c, uint8_t v) {
+        for (int y = c.y; y < c.y + c.h; ++y)
+            std::fill_n(m.begin() + std::ptrdiff_t(size_t(y - r.y) * size_t(r.w) + size_t(c.x - r.x)), c.w, v);
+    };
+    const float kNear = 1.5f;
+    for (const Item& i : items_) {
+        const Shape& s = *i.shape;
+        const Rect c = both(i.clip, Rect{r.x - 2, r.y - 2, r.w + 4, r.h + 4});
+        if (c.w <= 0)
+            continue;
+        if (s.picture) {
+            const Rect k = both(c, r);
+            if (k.w > 0)
+                fill(k, 0);
+            continue;
+        }
+        if (!s.a.empty()) {                       // text: its ink and the pixels around stay as they are
+            const int x0 = int(s.x0) + i.dx, y0 = int(s.y0) + i.dy;
+            for (int y = c.y; y < c.y + c.h; ++y)
+                for (int x = c.x; x < c.x + c.w; ++x)
+                    if (s.a[size_t(y - y0) * size_t(s.w) + size_t(x - x0)]) {
+                        const Rect k = both(Rect{x - 1, y - 1, 3, 3}, r);
+                        if (k.w > 0)
+                            fill(k, 0);
+                    }
+            continue;
+        }
+        for (size_t t = 0; t + 5 < s.xy.size(); t += 6) {
+            const float* p = s.xy.data() + t;
+            const float x0 = std::min({p[0], p[2], p[4]}), x1 = std::max({p[0], p[2], p[4]});
+            const float y0 = std::min({p[1], p[3], p[5]}), y1 = std::max({p[1], p[3], p[5]});
+            bool level = true;                    // half of a rectangle
+            for (int k = 0; level && k < 6; k += 2)
+                level = (p[k] == x0 || p[k] == x1) && (p[k + 1] == y0 || p[k + 1] == y1);
+            const float dx = float(i.dx), dy = float(i.dy);
+            if (level) {                          // (it covers what is under it)
+                if (!i.invert) {
+                    const int ax = int(std::ceil(x0 + dx - 0.5f)), ay = int(std::ceil(y0 + dy - 0.5f));
+                    const Rect k = both(both(Rect{ax, ay, int(std::ceil(x1 + dx - 0.5f)) - ax, int(std::ceil(y1 + dy - 0.5f)) - ay}, c), r);
+                    if (k.w > 0)
+                        fill(k, 0);
+                }
+                continue;
+            }
+            const int from = std::max({r.y, i.clip.y - 1, int(std::floor(y0 + dy - kNear))});
+            const int to = std::min({r.y + r.h, i.clip.y + i.clip.h + 1, int(std::ceil(y1 + dy + kNear))});
+            for (int y = from; y < to; ++y) {     // the pixels of this row that are near the triangle
+                const float lo = float(y) + 0.5f - dy - kNear, hi = lo + 2 * kNear;
+                float left = 1e30f, right = -1e30f;
+                for (int k = 0; k < 6; k += 2) {
+                    float ax = p[k], ay = p[k + 1], bx = p[(k + 2) % 6], by = p[(k + 3) % 6];
+                    if (ay > by) {
+                        std::swap(ax, bx);
+                        std::swap(ay, by);
+                    }
+                    if (by < lo || ay > hi)
+                        continue;
+                    const float slope = by > ay ? (bx - ax) / (by - ay) : 0.0f;
+                    const float xa = ay < lo ? ax + slope * (lo - ay) : ax, xb = by > hi ? ax + slope * (hi - ay) : bx;
+                    left = std::min({left, xa, xb});
+                    right = std::max({right, xa, xb});
+                }
+                if (left > right)
+                    continue;
+                const int a = std::max({r.x, i.clip.x - 1, int(std::floor(left + dx - kNear))});
+                const int b = std::min({r.x + r.w, i.clip.x + i.clip.w + 1, int(std::ceil(right + dx + kNear))});
+                if (a < b)
+                    fill(Rect{a, y, b - a, 1}, 1);
+            }
+        }
+    }
+}
+
 bool Scene::mesh(SceneMesh& m) const
 {
     AtlasState& as = atlasState();

@@ -29,6 +29,7 @@
 // events: which window gets them, grabs, focus, enter / leave.
 #include "cowx11.h"
 
+#include <algorithm>
 #include <X11/keysym.h>
 
 extern "C" long const _Xevent_to_mask[];   // libX11's evtomask.c
@@ -93,8 +94,11 @@ void enqueue(XEvent& ev)
     _XQEvent* q = dpy->qfree;
     if (q)
         dpy->qfree = q->next;
-    else if (!(q = (_XQEvent*)Xmalloc(sizeof(_XQEvent))))
-        return;
+    else {   // (C4706 with MSVC v142)
+        q = (_XQEvent*)Xmalloc(sizeof(_XQEvent));
+        if (!q)
+            return;
+    }
     q->next = nullptr;
     q->event = ev;
     q->qserial_num = dpy->next_event_serial_num++;
@@ -195,11 +199,28 @@ Win* topAtRoot(int rx, int ry)
             if (rx >= t->x && ry >= t->y && rx < t->x + t->w && ry < t->y + t->h)
                 return t;
         }
-        // [patched] 0.39.18, requested by Forrest Cowcat: on Wayland the event's own window, never one that is only said to be there
-        if (Win* told = pass == 0 && be::placesUnknown() ? win(toldTop) : nullptr)
-            return told->mapped && rx >= told->x && ry >= told->y && rx < told->x + told->w && ry < told->y + told->h ? told : nullptr;
+        // [patched] 0.39.18, requested by Forrest Cowcat: on Wayland the event's own window, never one that is only said to be there.
+        // 0.39.20 (Consed 29.4.0.128 on Windows: a click in the contig list pressed "Search for String" in the Aligned Reads window under
+        // it): everywhere the event's own window first -- the windowing system knows what is on top, the order here can be behind
+        if (Win* told = pass == 0 ? win(toldTop) : nullptr) {
+            if (told->mapped && rx >= told->x && ry >= told->y && rx < told->x + told->w && ry < told->y + told->h)
+                return told;
+            if (be::placesUnknown())
+                return nullptr;
+        }
     }
     return nullptr;
+}
+
+// [patched] 0.39.20, requested by Forrest Cowcat: the user brought this window to the front (it became the active one): in the root's order too
+static void raisedByUser(Win* top)
+{
+    Win* root = win(g.root);
+    if (!root || top->parent != g.root || be::placesUnknown())
+        return;
+    auto it = std::find(root->kids.begin(), root->kids.end(), top->id);
+    if (it != root->kids.end())
+        std::rotate(it, it + 1, root->kids.end());
 }
 
 static bool isAncestor(const Win* a, const Win* d)   // a is d, or above it
@@ -493,6 +514,7 @@ void deliver(const Event& e)
         // [patched] qt3b_m3_01 (requested by Forrest Cowcat): no second FocusIn when XSetInputFocus
         // already gave the focus to a window in this top-level window (and asked for it to be activated)
         g.activeTop = top->id;
+        raisedByUser(top);   // [patched] 0.39.20
         if (g.focus == PointerRoot || g.focus == None || !win(g.focus) || topOf(win(g.focus)) != top) {
             if (Win* old = win(g.focus))
                 if (g.focusInSent)

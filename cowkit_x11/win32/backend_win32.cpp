@@ -33,6 +33,7 @@
 // It does what qt/backend_qt.cpp does, function for function, the Win32 way; where the two differ it
 // says so.  Only Windows headers here (no Qt, no X: cowkit_x11/check_headers.cmake).
 //
+// ([patched] 0.39.20, requested by Forrest Cowcat: each window by the scale of the screen it is on, Windows 10 1703 and newer; see ScaleOf.)
 // Coordinates: X sees logical pixels, as on the Qt backend.  This file scales by the system DPI itself:
 // one factor for the whole screen (dpi / 96), X pixel -> screen pixel: at 200% each 2 x 2; at 125%, 150% ...
 // ([patched] 0.39.14, requested by Forrest Cowcat) by core/enlarge.h, every stroke equally wide (was nearest neighbour).
@@ -53,12 +54,19 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#ifdef __CYGWIN__
+#include <sys/cygwin.h>   // [patched] 0.39.23
+#endif
 // as in qt/backend_qt.cpp (qt3b_m1_03): winuser.h's DrawState macros must not reach backend.h's names
 #undef PaintState
 
 #include "../graphics/gfxwin_win32.h"   // [patched] 0.37.35.08, requested by Forrest Cowcat: the graphics options
 #ifdef COWKIT_X11_WIN32RHI
 #include "../../win32rhi/win32rhi.h"   // [patched] 0.37.18 (tier 3a-R2), requested by Forrest Cowcat
+#include "../present/choose_win32rhi.h"   // [patched] 0.39.29
+#ifdef COWKIT_X11_WIN32_WINDOWS_QRHI
+#include "../qt/qrhi_on_hwnd_qt.h"   // [patched] 0.39.34, requested by Forrest Cowcat: Qt's QRhi presents the Win32 windows
+#endif
 #include "../core/scenetap.h"          // [patched] 0.37.35.10, requested by Forrest Cowcat: drawn by the GPU
 #include "../graphics/gfxfeed.h"
 #endif
@@ -103,6 +111,8 @@ struct Win {
     bool bypass = false;
     bool usePosition = false;
     int reqX = 0, reqY = 0;      // [patched] 0.37.21: the X position last asked for (see setTopGeometry)
+    int toldX = 0, toldY = 0;    // [patched] 0.39.22, requested by Forrest Cowcat: the one the X side was told last (its inside's corner)
+    bool told = false;
     bool ready = false;          // created: before that, Windows' messages are not the X side's business
     bool shownOnce = false;
     bool tracking = false;       // TrackMouseEvent asked (the pointer is in it)
@@ -111,6 +121,7 @@ struct Win {
     int wheelAccum = 0;
     int cursorGlyph = -1;
     int minW = 0, minH = 0, maxW = 0, maxH = 0;   // logical client size limits (0: none)
+    double scale = 1.0;          // [patched] 0.39.20, requested by Forrest Cowcat: screen pixels per X pixel in this window
     Surface surf = nullptr;
     // [patched] 0.37.35.08: the graphics options over the picture
     std::unique_ptr<gfx::WindowGraphics> graphics;
@@ -138,7 +149,11 @@ bool inited = false;
 HANDLE wakeEvent = nullptr;
 HWND clipHwnd = nullptr;
 DWORD startTick = 0;           // GetTickCount (XP has no GetTickCount64; X's time is 32 bits anyway)
-double scale = 1.0;            // screen pixels per X pixel
+double scale = 1.0;            // screen pixels per X pixel, of the window being worked on (ScaleOf); else the main screen's
+double mainScale = 1.0;
+bool perScreen = false;        // [patched] 0.39.20, requested by Forrest Cowcat: every window has the scale of its screen
+bool framesScale = false;      // Windows scales the frames too (not where only a test says perScreen)
+Win* lastPointed = nullptr;    // the window the last pointer event came to (a menu is placed from it)
 Win* pointerGrabber = nullptr;
 std::vector<Win*> tops;        // every live top-level window (for the exit clean-up)
 std::string info = "GDI";      // presentInfo()
@@ -148,6 +163,7 @@ bool infoDecided = false;
 // them); rhiOn false: GDI shows them itself (StretchDIBits), as before
 bool rhiOn = false;
 win32rhi::Api rhiApi = win32rhi::Api::None;
+bool rhiIsQt = false;         // [patched] 0.39.34: the presenters are Qt's QRhi (qt/qrhi_on_hwnd_qt.h), not Win32RHI's
 bool rhiSoftware = false;
 int rhiRestarts = 0;           // device-lost restarts so far (a GPU that keeps going away: GDI from then on)
 // tests: COWKIT_X11_RHI_TEST_LOSE=<n> -- after n presents the next one counts as a lost device (the restart path);
@@ -179,6 +195,20 @@ UINT systemDpi()
     return dpi > 0 ? (UINT)dpi : 96;
 }
 
+typedef UINT(WINAPI * DpiForWindowFn)(HWND);
+typedef BOOL(WINAPI * AdjustForDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
+typedef HRESULT(WINAPI * DpiForMonitorFn)(HMONITOR, int, UINT*, UINT*);
+DpiForWindowFn dpiForWindow()
+{
+    static const DpiForWindowFn f = winApi<DpiForWindowFn>("user32.dll", "GetDpiForWindow");
+    return f;
+}
+AdjustForDpiFn adjustForDpi()
+{
+    static const AdjustForDpiFn f = winApi<AdjustForDpiFn>("user32.dll", "AdjustWindowRectExForDpi");
+    return f;
+}
+
 // [patched] 0.39.14, requested by Forrest Cowcat: "I know about DPI", system-wide (one factor, as this file scales).  Windows 10
 // 1607 on, else Vista's; before Vista there is nothing to say.  Refused where the program or its manifest said it
 // already, or has a window: then that stays, and systemDpi() is what goes with it.  COWKIT_X11_DPI=off: not said
@@ -188,9 +218,27 @@ void makeDpiAware()
     if (wantedScale > 0.0 || (e && !std::strcmp(e, "off")))   // [patched] 0.39.16
         return;
     typedef BOOL(WINAPI * SetContextFn)(HANDLE);
-    if (SetContextFn f = winApi<SetContextFn>("user32.dll", "SetProcessDpiAwarenessContext"))
+    if (SetContextFn f = winApi<SetContextFn>("user32.dll", "SetProcessDpiAwarenessContext")) {
+        // [patched] 0.39.20, requested by Forrest Cowcat: Windows 10 1703: each screen's.  COWKIT_X11_DPI=system: one for all, as before;
+        // =screens (tests): also where Windows does not take it
+        const char* s = std::getenv("COWKIT_X11_SCALE");
+        const bool test = e && !std::strcmp(e, "screens");
+        if (!(s && *s) && !(e && !std::strcmp(e, "system")) && dpiForWindow() && adjustForDpi()) {
+            const HANDLE v2 = reinterpret_cast<HANDLE>(static_cast<LONG_PTR>(-4));   // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+            typedef HANDLE(WINAPI * NowFn)();
+            typedef BOOL(WINAPI * SameFn)(HANDLE, HANDLE);
+            const NowFn now = winApi<NowFn>("user32.dll", "GetThreadDpiAwarenessContext");
+            const SameFn same = winApi<SameFn>("user32.dll", "AreDpiAwarenessContextsEqual");
+            framesScale = f(v2) || (now && same && same(now(), v2));   // or said already: Qt (where it draws), a manifest
+            perScreen = framesScale || test;
+            if (test)
+                framesScale = false;   // [patched] 0.39.24, requested by Forrest Cowcat: only told of another scale, the window keeps its real frame
+            if (perScreen)
+                return;
+        }
         if (f(reinterpret_cast<HANDLE>(static_cast<LONG_PTR>(-2))))   // DPI_AWARENESS_CONTEXT_SYSTEM_AWARE
             return;
+    }
     typedef BOOL(WINAPI * SetAwareFn)();
     if (SetAwareFn f = winApi<SetAwareFn>("user32.dll", "SetProcessDPIAware"))
         f();
@@ -207,6 +255,83 @@ double screenScale()
 int toScreen(int v) { return (int)std::lround(v * scale); }
 int toX(int v) { return (int)std::floor(v / scale); }               // a position: the X pixel it is in
 int sizeToX(int v) { return std::max(1, (int)std::lround(v / scale)); }
+
+// ---- [patched] 0.39.20, requested by Forrest Cowcat: screens with different scales.  toScreen, toX, sizeToX above use `scale`; while a ScaleOf
+// lives, that is its window's.  X has one screen: a point of it is, as Qt counts, the monitor's own corner plus the distance from
+// there in X pixels.  So nothing overlaps, and a window's inside is one piece.
+struct ScaleOf {
+    explicit ScaleOf(double s) : before(scale) { scale = s; }
+    explicit ScaleOf(const Win* w) : before(scale) { scale = w ? w->scale : mainScale; }
+    ~ScaleOf() { scale = before; }
+    ScaleOf(const ScaleOf&) = delete;
+    ScaleOf& operator=(const ScaleOf&) = delete;
+    double before;
+};
+struct Screen { RECT at; double scale; };
+BOOL CALLBACK screenProc(HMONITOR m, HDC, LPRECT, LPARAM lp)
+{
+    static const DpiForMonitorFn f = winApi<DpiForMonitorFn>("shcore.dll", "GetDpiForMonitor");
+    MONITORINFO mi;
+    std::memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    UINT dx = 0, dy = 0;
+    if (GetMonitorInfoW(m, &mi))
+        reinterpret_cast<std::vector<Screen>*>(lp)->push_back(
+            { mi.rcMonitor, f && f(m, 0, &dx, &dy) == S_OK && dx >= 48 ? dx / 96.0 : mainScale });
+    return TRUE;
+}
+std::vector<Screen> screens()
+{
+    std::vector<Screen> all;
+    EnumDisplayMonitors(nullptr, nullptr, screenProc, reinterpret_cast<LPARAM>(&all));
+    if (all.empty())
+        all.push_back({ { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) }, mainScale });
+    return all;
+}
+long outside(long v, long from, long to) { return v < from ? from - v : v >= to ? v - to + 1 : 0; }
+// the X place of a point on the screen
+POINT rootOf(POINT p)
+{
+    if (!perScreen)
+        return POINT{ toX(p.x), toX(p.y) };
+    MONITORINFO mi;
+    std::memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    const HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+    std::vector<Screen> one;
+    screenProc(m, nullptr, nullptr, reinterpret_cast<LPARAM>(&one));
+    if (one.empty())
+        return p;
+    const ScaleOf s(one[0].scale);
+    return POINT{ one[0].at.left + toX(p.x - one[0].at.left), one[0].at.top + toX(p.y - one[0].at.top) };
+}
+// the point on the screen of an X place, and the scale there
+POINT screenOf(int x, int y, double& there)
+{
+    there = mainScale;
+    if (!perScreen)
+        return POINT{ toScreen(x), toScreen(y) };
+    const Screen* best = nullptr;
+    long bestFar = 0;
+    const std::vector<Screen> all = screens();
+    for (const Screen& s : all) {
+        const long w = (long)((s.at.right - s.at.left) / s.scale), h = (long)((s.at.bottom - s.at.top) / s.scale);
+        const long away = outside(x, s.at.left, s.at.left + w) + outside(y, s.at.top, s.at.top + h);
+        if (!best || away < bestFar) {
+            best = &s;
+            bestFar = away;
+        }
+    }
+    there = best->scale;
+    const ScaleOf s(there);
+    return POINT{ best->at.left + toScreen(x - best->at.left), best->at.top + toScreen(y - best->at.top) };
+}
+POINT originOf(const Win* w)   // its inside's corner, on the screen
+{
+    POINT p = { 0, 0 };
+    ClientToScreen(w->hwnd, &p);
+    return p;
+}
 
 std::wstring wideOf(const char* utf8, int n = -1)
 {
@@ -240,17 +365,50 @@ DWORD exStyleOf(const Win* w) { return w->bypass ? (WS_EX_TOOLWINDOW | WS_EX_TOP
 // the outer window rectangle (screen pixels) for a client area given in X pixels
 RECT outerOf(const Win* w, int x, int y, int cw, int ch)
 {
-    RECT r = { toScreen(x), toScreen(y), toScreen(x) + toScreen(cw), toScreen(y) + toScreen(ch) };
-    AdjustWindowRectEx(&r, styleOf(w), FALSE, exStyleOf(w));
+    // [patched] 0.39.20, requested by Forrest Cowcat: its size in its own scale; its place wherever the X screen has it
+    double there = scale;
+    POINT p = screenOf(x, y, there);
+    if (perScreen && w->bypass && lastPointed && lastPointed != w) {
+        // a menu, a list that drops down: at its place in the window it belongs to, which may lie on two screens
+        RECT c;
+        GetClientRect(lastPointed->hwnd, &c);
+        const ScaleOf s(lastPointed);
+        const POINT o = originOf(lastPointed), root = rootOf(o);
+        if (outside(x, root.x - 4, root.x + sizeToX(c.right) + 4) == 0 && outside(y, root.y - 4, root.y + sizeToX(c.bottom) + 4) == 0)
+            p = POINT{ o.x + toScreen(x - root.x), o.y + toScreen(y - root.y) };
+    }
+    RECT r = { p.x, p.y, p.x + toScreen(cw), p.y + toScreen(ch) };
+    if (framesScale)
+        adjustForDpi()(&r, styleOf(w), FALSE, exStyleOf(w), (UINT)std::lround(scale * 96.0));
+    else
+        AdjustWindowRectEx(&r, styleOf(w), FALSE, exStyleOf(w));
     // [patched] 0.37.21, requested by Forrest Cowcat (16:43, "这个a没有 标题栏"): an X position asked for a framed top-level
     // window is where its frame goes, not its client area -- as X window managers do (ICCCM, win_gravity NorthWest,
     // the default): Xt's shells say PPosition 0,0, and putting the client area there left the title bar above the
     // screen.  Popups (menus, tool tips) have no frame: their client area is at x, y as before.
     if (!w->bypass) {
-        const LONG dx = toScreen(x) - r.left, dy = toScreen(y) - r.top;
+        const LONG dx = p.x - r.left, dy = p.y - r.top;
         OffsetRect(&r, dx, dy);
     }
     return r;
+}
+
+// a menu's scale: that of the window it belongs to, else of the screen it comes on
+double popupScale(const Win* w, int x, int y)
+{
+    if (perScreen && lastPointed == w && w->ready)
+        return w->scale;   // the pointer is in it: it is only moved
+    double there = mainScale;
+    (void)screenOf(x, y, there);
+    if (perScreen && lastPointed && lastPointed != w) {
+        RECT c;
+        GetClientRect(lastPointed->hwnd, &c);
+        const ScaleOf s(lastPointed);
+        const POINT root = rootOf(originOf(lastPointed));
+        if (outside(x, root.x - 4, root.x + sizeToX(c.right) + 4) == 0 && outside(y, root.y - 4, root.y + sizeToX(c.bottom) + 4) == 0)
+            return lastPointed->scale;
+    }
+    return there;
 }
 
 Win* winOf(HWND h) { return reinterpret_cast<Win*>(GetWindowLongPtrW(h, GWLP_USERDATA)); }
@@ -291,12 +449,15 @@ unsigned int buttonState()
 Event pointer(const Win* w, Ev t, int cx, int cy)
 {
     Event ev = base(w, t);
+    const ScaleOf s(w);
+    lastPointed = const_cast<Win*>(w);
     POINT p = { cx, cy };
     ClientToScreen(w->hwnd, &p);
     ev.x = toX(cx);
     ev.y = toX(cy);
-    ev.rootX = toX(p.x);
-    ev.rootY = toX(p.y);
+    p = perScreen ? rootOf(originOf(w)) : rootOf(p);   // (as X counts: the window's place and the place in it)
+    ev.rootX = perScreen ? p.x + ev.x : p.x;
+    ev.rootY = perScreen ? p.y + ev.y : p.y;
     ev.state = modState() | buttonState();
     return ev;
 }
@@ -309,9 +470,12 @@ void configured(Win* w)
     GetClientRect(w->hwnd, &c);
     POINT p = { 0, 0 };
     ClientToScreen(w->hwnd, &p);
+    const ScaleOf s(w);
+    p = rootOf(p);
     Event ev = base(w, Ev::Configure);
-    ev.x = toX(p.x);
-    ev.y = toX(p.y);
+    ev.x = w->toldX = p.x;
+    ev.y = w->toldY = p.y;
+    w->told = true;
     ev.w = sizeToX(c.right - c.left);
     ev.h = sizeToX(c.bottom - c.top);
     deliver(ev);
@@ -401,10 +565,12 @@ void key(Win* w, WPARAM vk, LPARAM lp, bool press)
     POINT lpnt = gp;
     ScreenToClient(w->hwnd, &lpnt);
     Event ev = base(w, press ? Ev::KeyDown : Ev::KeyUp);
+    const ScaleOf s(w);
     ev.x = toX(lpnt.x);
     ev.y = toX(lpnt.y);
-    ev.rootX = toX(gp.x);
-    ev.rootY = toX(gp.y);
+    gp = perScreen ? rootOf(originOf(w)) : rootOf(gp);
+    ev.rootX = perScreen ? gp.x + ev.x : gp.x;
+    ev.rootY = perScreen ? gp.y + ev.y : gp.y;
     ev.state = modState() | buttonState();
     // X's state is from before the event: a modifier key's own bit is not in its press, is in its release
     unsigned int own = ks == 0xffe1 ? xShiftMask : ks == 0xffe3 ? xControlMask : ks == 0xffe9 ? xMod1Mask : ks == 0xffeb ? xMod4Mask : 0;
@@ -523,6 +689,7 @@ void afterGraphics(Win* w, const std::vector<gfx::Placed>& at, bool laid, bool d
 
 void invalidateViews(Win* w)
 {
+    const ScaleOf s(w);
     std::vector<gfx::Placed> at;
     graphicsViews(w->xid, at);
     for (const gfx::Placed& p : at) {
@@ -535,6 +702,7 @@ void invalidateViews(Win* w)
 
 void paint(Win* w)
 {
+    const ScaleOf s(w);
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(w->hwnd, &ps);
     std::vector<gfx::Placed> at;   // [patched] 0.37.35.08
@@ -545,7 +713,11 @@ void paint(Win* w)
     if (rhiOn && w->surf) {
         std::string why;
         if (!w->pres) {
+#ifdef COWKIT_X11_WIN32_WINDOWS_QRHI
+            w->pres = rhiIsQt ? qrhiWin32CreatePresenter(w->hwnd, why) : win32rhi::createPresenter(w->hwnd, why);
+#else
             w->pres = win32rhi::createPresenter(w->hwnd, why);
+#endif
             w->allDirty = true;
         }
         // nothing new since the last present (no X change, same size): a repaint Windows asked for. With the
@@ -577,7 +749,7 @@ void paint(Win* w)
             // pixels, and would be enlarged unevenly)
             const bool smooth = wantsEnlarger(scale);
             gfx::setGpuCapable(w->pres->canDraw() && !smooth);
-            if (scene::on() && w->pres->canDraw() && !smooth && !at.empty()) {
+            if (gfx::options().gpu && w->pres->canDraw() && !smooth && !at.empty()) {
                 std::vector<const gfx::Scene*> scenes;
                 for (const gfx::Placed& p : at)
                     scenes.push_back(scene::of(w->surf, p.view, Rect{ p.at.x, p.at.y, p.at.w, p.at.h }));
@@ -723,6 +895,8 @@ void destroyWin(Win* w)
         if (GetCapture() == w->hwnd)
             ReleaseCapture();
     }
+    if (lastPointed == w)
+        lastPointed = nullptr;
     tops.erase(std::remove(tops.begin(), tops.end(), w), tops.end());
     w->floats.clear();   // [patched] 0.37.35.08
     w->graphics.reset();
@@ -794,7 +968,37 @@ LRESULT handle(Win* w, HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         break;
+    case 0x02e0: {   // WM_DPICHANGED ([patched] 0.39.20, requested by Forrest Cowcat): on a screen with another scale now.  X sees the same size
+        if (!perScreen || !w->ready || w->bypass)
+            return 0;    // (a menu keeps the scale it came with)
+        const double to = std::max(48, (int)HIWORD(wp)) / 96.0;
+        if (to == w->scale)
+            return 0;
+        RECT c;
+        GetClientRect(h, &c);
+        int cw, ch;
+        {
+            const ScaleOf before(w);
+            cw = sizeToX(c.right);
+            ch = sizeToX(c.bottom);
+        }
+        w->scale = to;
+#ifdef COWKIT_X11_WIN32RHI
+        w->allDirty = true;
+        w->dirty.clear();
+#endif
+        const ScaleOf now(w);
+        const RECT r = outerOf(w, 0, 0, cw, ch);
+        const RECT* at = reinterpret_cast<const RECT*>(lp);
+        if (IsZoomed(h))
+            SetWindowPos(h, nullptr, at->left, at->top, at->right - at->left, at->bottom - at->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        else
+            SetWindowPos(h, nullptr, at->left, at->top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(h, nullptr, FALSE);
+        return 0;
+    }
     case WM_GETMINMAXINFO: {
+        const ScaleOf s(w);
         MINMAXINFO* mm = reinterpret_cast<MINMAXINFO*>(lp);
         if (w->minW > 0 || w->minH > 0) {
             RECT r = outerOf(w, 0, 0, std::max(w->minW, 1), std::max(w->minH, 1));
@@ -911,9 +1115,14 @@ std::wstring settingsKey;
 // deprecated (C4996) -- the warnings rule keeps that warning on
 std::string envVar(const char* name)
 {
+#ifdef __CYGWIN__   // [patched] 0.39.23, requested by Forrest Cowcat (Cygwin): its programs' variables are the C library's; Windows does not have them
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string();
+#else
     char buf[1024];
     DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
     return n > 0 && n < sizeof buf ? std::string(buf, n) : std::string();
+#endif
 }
 
 std::string trimLower(std::string s)
@@ -951,11 +1160,14 @@ void init()
 {
     if (inited)
         return;
+#ifdef __CYGWIN__
+    cygwin_internal(CW_SYNC_WINENV);   // [patched] 0.39.23: ... until now: Win32RHI asks Windows
+#endif
     drawInit();   // Qt's application object (where Qt draws) first: it makes the process per-monitor DPI aware
     makeDpiAware();   // [patched] 0.39.14, requested by Forrest Cowcat: and without Qt, this
     inst = GetModuleHandleW(nullptr);
     startTick = GetTickCount();
-    scale = screenScale();
+    scale = mainScale = screenScale();
     wakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
     WNDCLASSEXW wc;
@@ -997,6 +1209,13 @@ std::string programDir()
     size_t slash = p.find_last_of(L"\\/");
     if (slash != std::wstring::npos)
         p.erase(slash);
+#ifdef __CYGWIN__   // [patched] 0.39.23, requested by Forrest Cowcat (Cygwin): the C library's kind of name
+    if (void* posix = cygwin_create_path(CCP_WIN_W_TO_POSIX | CCP_ABSOLUTE, p.c_str())) {
+        const std::string s = static_cast<const char*>(posix);
+        free(posix);
+        return s;
+    }
+#endif
     return narrowOf(p, CP_ACP);
 }
 
@@ -1023,6 +1242,14 @@ void screenSize(int& w, int& h, int& mmw, int& mmh)
     int pw = GetSystemMetrics(SM_CXVIRTUALSCREEN), ph = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     w = sizeToX(pw);
     h = sizeToX(ph);
+    if (perScreen) {   // [patched] 0.39.20, requested by Forrest Cowcat: from the corner of all screens to the last X pixel of any
+        const int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        w = h = 1;
+        for (const Screen& s : screens()) {
+            w = std::max(w, (int)(s.at.left - left + std::lround((s.at.right - s.at.left) / s.scale)));
+            h = std::max(h, (int)(s.at.top - top + std::lround((s.at.bottom - s.at.top) / s.scale)));
+        }
+    }
     HDC dc = GetDC(nullptr);
     if (!dc)
         return;
@@ -1105,6 +1332,13 @@ Top newTop(unsigned long xid, int x, int y, int w, int h, bool bypassWm, bool us
 #ifdef COWKIT_X11_WIN32RHI
     scene::plain(t->surf);   // [patched] 0.37.35.10: its views have scenes, not the window
 #endif
+    double there = mainScale;
+    if (bypassWm)
+        there = popupScale(t, x, y);
+    else if (usePosition)
+        (void)screenOf(x, y, there);
+    t->scale = there;
+    const ScaleOf s(t);
     RECT r = outerOf(t, x, y, w, h);
     int ox = t->usePosition ? (int)r.left : CW_USEDEFAULT, oy = t->usePosition ? (int)r.top : CW_USEDEFAULT;
     CreateWindowExW(exStyleOf(t), bypassWm ? kPopupClass : kTopClass, L"", styleOf(t), ox, oy,
@@ -1116,6 +1350,15 @@ Top newTop(unsigned long xid, int x, int y, int w, int h, bool bypassWm, bool us
         return nullptr;
     }
     tops.push_back(t);
+    if (perScreen && !bypassWm) {   // [patched] 0.39.20, requested by Forrest Cowcat: Windows chose the screen (CW_USEDEFAULT), or the place lies on two
+        const double here = std::max(48u, dpiForWindow()(t->hwnd)) / 96.0;
+        if (here != t->scale) {
+            t->scale = here;
+            const ScaleOf now(t);
+            r = outerOf(t, x, y, w, h);
+            SetWindowPos(t->hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     if (!bypassWm)
         cowkit::graphics::titleBar(t->hwnd);   // [patched] 0.37.35.20
     t->ready = true;
@@ -1185,15 +1428,33 @@ void setTopTitle(Top t, const char* utf8)
 void setTopGeometry(Top tp, int x, int y, int w, int h)
 {
     Win* t = static_cast<Win*>(tp);
+    if (perScreen && t->bypass) {   // [patched] 0.39.20, requested by Forrest Cowcat: the same menu, this time from a window on another screen
+        const double there = popupScale(t, x, y);
+        if (there != t->scale) {
+            t->scale = there;
+#ifdef COWKIT_X11_WIN32RHI
+            t->allDirty = true;
+            t->dirty.clear();
+#endif
+            InvalidateRect(t->hwnd, nullptr, FALSE);
+        }
+    }
+    const ScaleOf s(t);
     RECT r = outerOf(t, x, y, w, h);
     // [patched] 0.37.21, requested by Forrest Cowcat (Windows 2026-12-18 16:43: 3a's Consed main window had no title bar --
     // reproduced with his MSVC consed.exe under Wine: the client area at the screen's 0,0, the frame above the top edge).
     // A window Windows placed (no USPosition / PPosition) keeps its place when the X side only resizes it: Xt's shells
     // resize with the X position they had (0, 0), which put the client area at the screen's corner.  It is moved only
     // when the X side asks for another position (as a window manager honours a client's move).
-    const bool move = t->usePosition || x != t->reqX || y != t->reqY;
-    t->reqX = x;
-    t->reqY = y;
+    // [patched] 0.39.22, requested by Forrest Cowcat: the same for the place the X side was told: a program that only makes its window
+    // larger leaves the rest as it is.  (A place asked for is the frame's corner, the one told is the inside's: each new size
+    // moved the window right and down by the frame's border and title.)
+    const bool asIs = t->told && x == t->toldX && y == t->toldY;
+    const bool move = !asIs && (t->usePosition || x != t->reqX || y != t->reqY);
+    if (!asIs) {
+        t->reqX = x;
+        t->reqY = y;
+    }
     SetWindowPos(t->hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  SWP_NOZORDER | SWP_NOACTIVATE | (move ? 0u : static_cast<UINT>(SWP_NOMOVE)));
 }
@@ -1202,16 +1463,20 @@ void topPosition(Top t, int& x, int& y)
 {
     POINT p = { 0, 0 };
     ClientToScreen(static_cast<Win*>(t)->hwnd, &p);
-    x = toX(p.x);
-    y = toX(p.y);
+    p = rootOf(p);
+    x = p.x;
+    y = p.y;
 }
 
 void updateTop(Top tp, const Rect& r)
 {
     Win* t = static_cast<Win*>(tp);
+    const ScaleOf own(t);
     // screen pixels touched by the X pixels r: from the first one's start to past the last one's end
-    RECT s = { (LONG)std::floor(r.x * scale), (LONG)std::floor(r.y * scale),
-               (LONG)std::ceil((r.x + r.w) * scale) + 1, (LONG)std::ceil((r.y + r.h) * scale) + 1 };
+    // ([patched] 0.39.22, requested by Forrest Cowcat: with FXAA, those whose edges change, too)
+    const int more = gfx::fxaaOn() ? gfx::kFxaaReach : 0;
+    RECT s = { (LONG)std::floor((r.x - more) * scale), (LONG)std::floor((r.y - more) * scale),
+               (LONG)std::ceil((r.x + r.w + more) * scale) + 1, (LONG)std::ceil((r.y + r.h + more) * scale) + 1 };
 #ifdef COWKIT_X11_WIN32RHI
     if (rhiOn && !t->allDirty) {   // [patched] 0.37.18: only these parts are uploaded at the next present
         if (t->dirty.size() >= 64) {
@@ -1248,6 +1513,15 @@ void rhiGone(const std::string& why, bool lost)
         w->laid = false;   // [patched] 0.37.35.08
         if (w->graphics)
             w->graphics->failed();
+    }
+    if (rhiIsQt) {   // [patched] 0.39.34: QRhi makes a lost device again by itself (qt/rhipresent_qt.cpp); what comes here has stopped
+        rhiIsQt = false;
+        rhiOn = false;
+        info = gdiHow() + " (QRhi stopped: " + why + (lost ? "; the device was lost" : "") + ")";
+        fprintf(stderr, "cowkit_x11: windows presented by %s\n", info.c_str());
+        for (Win* w : tops)
+            InvalidateRect(w->hwnd, nullptr, FALSE);
+        return;
     }
     win32rhi::stop();
     std::string again;
@@ -1286,69 +1560,53 @@ const char* presentInfo()
         std::string how = std::string("GDI (Win32 windows, StretchDIBits") + sc + "; drawing: " + drawInfo() + ")";
         std::string e = trimLower(envVar("COWKIT_X11_RHI"));
 #ifdef COWKIT_X11_WIN32RHI
-        const std::string saved = savedPresenter();
-        std::string note;
-        bool forced = false;
-        win32rhi::Api api = win32rhi::Api::None;
-        if (e == "off") {
+        // [patched] 0.39.29, requested by Forrest Cowcat: which API, and starting it, is present/choose_win32rhi.cpp's now
+        // (Qt windows use the same rules: qt/win32present_qt.cpp); the lines said here are as before
+        rhiSoftware = envVar("COWKIT_X11_RHI_SOFTWARE") == "1";
+        const std::string tl = envVar("COWKIT_X11_RHI_TEST_LOSE"), tf = envVar("COWKIT_X11_RHI_TEST_FAIL");
+        rhiTrace = envVar("COWKIT_X11_RHI_TRACE") == "1";
+        std::string qrhiNot;
+#ifdef COWKIT_X11_WIN32_WINDOWS_QRHI
+        // [patched] 0.39.34, requested by Forrest Cowcat ("任何一步 混接都可以"): COWKIT_X11_PRESENT=qt -- Qt's QRhi presents these
+        // Win32 windows (qt/qrhi_on_hwnd_qt.h); which API is the QRhi's own choice (COWKIT_X11_RHI=<api>|off, as with Qt
+        // windows).  When it cannot: Win32RHI or GDI by the rules below, and the line says why.
+        if (trimLower(envVar("COWKIT_X11_PRESENT")) == "qt") {
+            std::string qwhy;
+            if (qrhiWin32Start(qwhy)) {   // (the tests' COWKIT_X11_RHI_TEST_LOSE / _FAIL are read by the QRhi's own file here)
+                rhiOn = true;
+                rhiIsQt = true;
+                rhiApi = qrhiWin32Api();
+                info = std::string(qrhiWin32Info()) + " (COWKIT_X11_PRESENT=qt; Win32 windows" + sc + "; drawing: " + drawInfo() + ")";
+                return info.c_str();
+            }
+            qrhiNot = "; COWKIT_X11_PRESENT=qt: QRhi not possible: " + qwhy;
+        }
+#endif
+        const Win32RhiChoice c = chooseWin32Rhi(e, savedPresenter(), rhiSoftware, trimLower(envVar("COWKIT_X11_RHI_TEST_REFUSE")));
+        if (c.envOff) {
             info = how + " (COWKIT_X11_RHI=off)";
-        } else if (!e.empty() && e != "auto") {
-            api = win32rhi::apiOfKey(e);
-            forced = true;
-            if (api == win32rhi::Api::None)
-                info = how + " (COWKIT_X11_RHI=" + e + ": not in this build)";
-        } else if (saved == "off") {
+        } else if (c.envUnknown) {
+            info = how + " (COWKIT_X11_RHI=" + e + ": not in this build)";
+        } else if (c.savedOff) {
             info = "GDI (off: chosen in the menu; Win32 windows, StretchDIBits" + std::string(sc) + "; drawing: " + drawInfo() + ")";
         } else {
-            api = win32rhi::apiOfKey(saved);
-            if (api == win32rhi::Api::None) {
-                if (!saved.empty())
-                    note = "saved \"" + saved + "\" is not in this build: automatic; ";
-                api = win32rhi::Api::D3D11;   // automatic
-            }
-        }
-        if (api != win32rhi::Api::None) {
-            // [patched] 0.37.19 (tier 3a-R3), requested by Forrest Cowcat: what to try, in order -- forced: that API
-            // alone (as on the Qt backend); saved or automatic: that one, then the others (automatic: Direct3D 11,
-            // then Direct3D 12, OpenGL, Direct3D 9, Vulkan and ES), then GDI; the line names what was not possible
-            std::vector<win32rhi::Api> order(1, api);
-            if (!forced) {
-                const win32rhi::Api autoOrder[] = { win32rhi::Api::D3D11, win32rhi::Api::D3D12, win32rhi::Api::OpenGL, win32rhi::Api::D3D9, win32rhi::Api::Vulkan, win32rhi::Api::OpenGLES }; // requested by Forrest Cowcat
-                for (win32rhi::Api a : autoOrder)
-                    if (a != api)
-                        order.push_back(a);
-            }
-            rhiSoftware = envVar("COWKIT_X11_RHI_SOFTWARE") == "1";
-            const std::string tl = envVar("COWKIT_X11_RHI_TEST_LOSE"), tf = envVar("COWKIT_X11_RHI_TEST_FAIL");
-            rhiTrace = envVar("COWKIT_X11_RHI_TRACE") == "1";
             if (!tl.empty())
                 rhiTestLose = std::atol(tl.c_str());
             if (!tf.empty())
                 rhiTestFail = std::atol(tf.c_str());
-            std::string notPossible;
-            const std::string refuse = trimLower(envVar("COWKIT_X11_RHI_TEST_REFUSE"));   // tests only: "d3d11" = as if it could not start
-            for (win32rhi::Api a : order) {
-                std::string why;
-                // Allow a comma-separated test list to exercise later automatic candidates.
-                if (!refuse.empty() && ("," + refuse + ",").find(std::string(",") + win32rhi::key(a) + ",") != std::string::npos) {
-                    notPossible += std::string(win32rhi::displayName(a)) + " not possible: refused for the test (COWKIT_X11_RHI_TEST_REFUSE); ";
-                    continue;
-                }
-                if (win32rhi::start(a, rhiSoftware, why)) {
-                    rhiOn = true;
-                    rhiApi = a;
-                    break;
-                }
-                notPossible += std::string(win32rhi::displayName(a)) + " not possible: " + why + "; ";
-            }
-            if (rhiOn) {
-                info = std::string(win32rhi::info()) + " (" + note + notPossible + (forced ? "COWKIT_X11_RHI=" + e + "; " : "") +
+            if (c.on) {
+                rhiOn = true;
+                rhiApi = c.api;
+                info = std::string(win32rhi::info()) + " (" + c.note + c.notPossible + (c.forced ? "COWKIT_X11_RHI=" + e + "; " : "") +
                        "Win32 windows" + sc + "; drawing: " + drawInfo() + ")";
             } else {
+                std::string notPossible = c.notPossible;
                 notPossible.resize(notPossible.size() - 2);
-                info = how + " (" + note + notPossible + ")";
+                info = how + " (" + c.note + notPossible + ")";
             }
         }
+        if (!qrhiNot.empty())
+            info += qrhiNot;
 #else
         if (!e.empty() && e != "auto")
             info = how + " (COWKIT_X11_RHI=" + e + ": this build has no GPU path)";
@@ -1377,6 +1635,13 @@ std::string settingsIni()
     const std::string ini = envVar("COWKIT_X11_SETTINGS_INI");
     if (ini.empty())
         return ini;
+#ifdef __CYGWIN__   // [patched] 0.39.23, requested by Forrest Cowcat (Cygwin): Windows' kind of name, from the program's folder, which Windows is not told
+    if (void* w = cygwin_create_path(CCP_POSIX_TO_WIN_A | CCP_ABSOLUTE, ini.c_str())) {
+        const std::string s = static_cast<const char*>(w);
+        free(w);
+        return s;
+    }
+#endif
     char full[MAX_PATH * 2];
     const DWORD n = GetFullPathNameA(ini.c_str(), static_cast<DWORD>(sizeof full), full, nullptr);
     return n > 0 && n < sizeof full ? std::string(full, n) : ini;
@@ -1450,8 +1715,12 @@ bool grabScreen(int x, int y, int w, int h, uint32_t* out)
 {
     if (w <= 0 || h <= 0)
         return false;
-    const int px = (int)std::floor(x * scale), py = (int)std::floor(y * scale);
-    const int pw = std::max(1, (int)std::ceil((x + w) * scale) - px), ph = std::max(1, (int)std::ceil((y + h) * scale) - py);
+    double there = scale;
+    const POINT corner = perScreen ? screenOf(x, y, there) : POINT{ 0, 0 };
+    const ScaleOf s(there);
+    const int px = perScreen ? (int)corner.x : (int)std::floor(x * scale), py = perScreen ? (int)corner.y : (int)std::floor(y * scale);
+    const int pw = perScreen ? std::max(1, (int)std::ceil(w * scale)) : std::max(1, (int)std::ceil((x + w) * scale) - px),
+              ph = perScreen ? std::max(1, (int)std::ceil(h * scale)) : std::max(1, (int)std::ceil((y + h) * scale) - py);
     HDC screen = GetDC(nullptr);
     if (!screen)
         return false;
@@ -1474,9 +1743,9 @@ bool grabScreen(int x, int y, int w, int h, uint32_t* out)
         if (ok) {
             const uint32_t* p = static_cast<const uint32_t*>(bits);
             for (int j = 0; j < h; ++j) {
-                const int yy = std::min(ph - 1, std::max(0, (int)std::floor((y + j + 0.5) * scale) - py));
+                const int yy = std::min(ph - 1, std::max(0, perScreen ? (int)std::floor((j + 0.5) * scale) : (int)std::floor((y + j + 0.5) * scale) - py));
                 for (int i = 0; i < w; ++i) {
-                    const int xx = std::min(pw - 1, std::max(0, (int)std::floor((x + i + 0.5) * scale) - px));
+                    const int xx = std::min(pw - 1, std::max(0, perScreen ? (int)std::floor((i + 0.5) * scale) : (int)std::floor((x + i + 0.5) * scale) - px));
                     out[(size_t)j * (size_t)w + (size_t)i] = p[(size_t)yy * (size_t)pw + (size_t)xx] & 0xffffffu;
                 }
             }
@@ -1502,8 +1771,13 @@ void graphicsFloat(Top tp, gfx::View* v, bool on, int x, int y)
                     w->floats.end());
     if (!on)
         return;
-    w->floats.push_back({ v, std::unique_ptr<gfx::FloatWindow>(new gfx::FloatWindow(*v, w->hwnd, toScreen(x), toScreen(y))) });
-    w->floats.back().window->onMenu = [v](int sx, int sy) { graphicsMenu(v, toX(sx), toX(sy)); };
+    double there = scale;
+    const POINT p = screenOf(x, y, there);
+    w->floats.push_back({ v, std::unique_ptr<gfx::FloatWindow>(new gfx::FloatWindow(*v, w->hwnd, p.x, p.y)) });
+    w->floats.back().window->onMenu = [v](int sx, int sy) {
+        const POINT root = rootOf(POINT{ sx, sy });
+        graphicsMenu(v, root.x, root.y);
+    };
 }
 
 void raiseTop(Top t)
@@ -1607,6 +1881,11 @@ void setClipboardText(int which, const std::string& utf8)
     if (!SetClipboardData(CF_UNICODETEXT, mem))
         GlobalFree(mem);
     CloseClipboard();
+}
+
+bool clipboardHasText(int which)
+{
+    return which == 0 && IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
 }
 
 void setClipboardTextAsOther(int which, const std::string& utf8)

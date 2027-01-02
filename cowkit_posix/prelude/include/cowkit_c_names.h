@@ -18,6 +18,7 @@
 
      strcpy strcat strncpy strncat, wcscpy wcscat wcsncat   written out (memcpy / loops), same results
      sprintf                        the UCRT's own __stdio_common_vsprintf, as its sprintf inline does
+     _snprintf fscanf               the UCRT's own calls, as its inlines make them ([patched] 0.39.25)
      sscanf                         the UCRT's own __stdio_common_vsscanf, as its sscanf inline does
      strtok                         strtok_s with one save pointer per thread (and per file, as strtok's own
                                     state is per thread; callers here keep a tokenization within one function)
@@ -127,8 +128,22 @@ static __inline int cowkit_c_sscanf(const char *buffer, const char *format, ...)
     va_end(ap);
     return r;
 }
+/* [patched] CowKit 0.39.25, requested by Forrest Cowcat (the X server): _snprintf, as the UCRT's inline _snprintf makes its call:
+   no 0 when the output is full, -1 when it does not fit */
+static __inline int cowkit_c_snprintf_ms(char *buffer, size_t count, const char *format, ...)
+{
+    int r;
+    va_list ap;
+    va_start(ap, format);
+    r = __stdio_common_vsprintf(_CRT_INTERNAL_LOCAL_PRINTF_OPTIONS | _CRT_INTERNAL_PRINTF_LEGACY_VSPRINTF_NULL_TERMINATION,
+                                buffer, count, format, NULL, ap);
+    va_end(ap);
+    return r < 0 ? -1 : r;
+}
 #undef sprintf
 #define sprintf(...) cowkit_c_sprintf(__VA_ARGS__)
+#undef _snprintf
+#define _snprintf(...) cowkit_c_snprintf_ms(__VA_ARGS__)
 #undef sscanf
 #define sscanf(...)  cowkit_c_sscanf(__VA_ARGS__)
 
@@ -274,9 +289,8 @@ static __inline int cowkit_c_wopen(const wchar_t *path, int flags, ...)
 #endif
 
 /* [patched] CowKit 0.39.07, requested by Forrest Cowcat (CS50's programs): COWKIT_C_NAMES_PROGRAM, for a program's own C
-   files: scanf / fscanf (the UCRT's own __stdio_common_vfscanf, as its inlines) and strdup.  Not for every library:
+   files: scanf / fscanf ([patched] 0.39.25: fscanf for every library; the UCRT's own __stdio_common_vfscanf, as its inlines) and strdup.  Not for every library:
    some define a strdup of their own. */
-#ifdef COWKIT_C_NAMES_PROGRAM
 static __inline int cowkit_c_fscanf(FILE *stream, const char *format, ...)
 {
     int r;
@@ -288,6 +302,7 @@ static __inline int cowkit_c_fscanf(FILE *stream, const char *format, ...)
 }
 #undef fscanf
 #define fscanf(...) cowkit_c_fscanf(__VA_ARGS__)
+#ifdef COWKIT_C_NAMES_PROGRAM
 #undef scanf
 #define scanf(...)  cowkit_c_fscanf(stdin, __VA_ARGS__)
 #undef strdup

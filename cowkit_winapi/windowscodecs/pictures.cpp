@@ -15,7 +15,8 @@
  * and associated documentation files, to deal in the software without restriction, subject to
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
-// PNG: the rows with the filter "Up" where it helps, deflate with fixed Huffman codes and matches from a hash table.
+// PNG: each row with the filter None, Sub or Up (the one that leaves the smallest numbers), deflate with fixed Huffman codes and
+// matches from chains of a hash table (0.39.31; before: "Up" where it helped, the one last place).
 // JPEG: baseline, 4:4:4, the tables of the standard's annex K.
 #include "pictures.h"
 #include <algorithm>
@@ -50,57 +51,75 @@ struct LowFirst { // deflate's bits
         else code(192 + v - 280, 8);
     }
 };
+// (CowKit 0.39.31, requested by Forrest Cowcat: one PNG writer in CowKit, with what each of the two had.  From cowkit_x11's
+// writer of 0.39.27: the earlier places with the same three bytes as a chain, 48 of them looked at, in place of the one last
+// place; the row filter chosen of None, Sub and Up; sums by table and in runs.  From here: the codes worked out, not looked up.)
 void deflate(const Bytes &in, Bytes &out) {
     out.push_back(0x78);
     out.push_back(0x01);
     LowFirst b{out};
     b.put(1, 1);
     b.put(1, 2);
-    std::vector<int64_t> last(1 << 15, -1);
     const size_t n = in.size();
+    std::vector<int32_t> head(1 << 15, -1), prev(n, -1);
+    auto hashAt = [&](size_t i) { return ((uint32_t(in[i]) << 10) ^ (uint32_t(in[i + 1]) << 5) ^ uint32_t(in[i + 2])) & 0x7fffu; };
     for (size_t i = 0; i < n;) {
         size_t len = 0, back = 0;
-        if (i + 3 < n) {
-            uint32_t v;
-            std::memcpy(&v, &in[i], 4);
-            auto &slot = last[(v * 2654435761u) >> 17];
-            if (slot >= 0 && i - size_t(slot) <= 32768) {
-                back = i - size_t(slot);
-                const size_t most = std::min<size_t>(258, n - i);
-                while (len < most && in[i + len] == in[i + len - back])
-                    ++len;
+        if (i + 3 <= n) {
+            const size_t most = std::min<size_t>(258, n - i);
+            int looked = 0;
+            for (int32_t c = head[hashAt(i)]; c >= 0 && i - size_t(c) <= 32768 && looked < 48; c = prev[size_t(c)], ++looked) {
+                size_t l = 0;
+                while (l < most && in[size_t(c) + l] == in[i + l])
+                    ++l;
+                if (l > len) {
+                    len = l;
+                    back = i - size_t(c);
+                    if (l == most)
+                        break;
+                }
             }
-            slot = int64_t(i);
         }
-        if (len < 4) {
-            b.letter(in[i++]);
-            continue;
-        }
-        // length and distance: a code for each power of two in four (two) parts, and the rest in plain bits
-        if (len == 258)
-            b.letter(285);
-        else {
-            const unsigned v = unsigned(len - 3);
+        size_t step = 1;
+        if (len < 3) {
+            b.letter(in[i]);
+        } else {
+            // length and distance: a code for each power of two in four (two) parts, and the rest in plain bits
+            if (len == 258)
+                b.letter(285);
+            else {
+                const unsigned v = unsigned(len - 3);
+                int e = 0;
+                while (v >> (e + 3))
+                    ++e;
+                b.letter(257 + unsigned(e) * 4 + (v >> e));
+                b.put(v & ((1u << e) - 1), e);
+            }
+            const unsigned d = unsigned(back - 1);
             int e = 0;
-            while (v >> (e + 3))
+            while (d >> (e + 2))
                 ++e;
-            b.letter(257 + unsigned(e) * 4 + (v >> e));
-            b.put(v & ((1u << e) - 1), e);
+            b.code(unsigned(e) * 2 + (d >> e), 5);
+            b.put(d & ((1u << e) - 1), e);
+            step = len;
         }
-        const unsigned d = unsigned(back - 1);
-        int e = 0;
-        while (d >> (e + 2))
-            ++e;
-        b.code(unsigned(e) * 2 + (d >> e), 5);
-        b.put(d & ((1u << e) - 1), e);
-        i += len;
+        for (size_t k = 0; k < step; ++k, ++i)
+            if (i + 3 <= n) {
+                const uint32_t h = hashAt(i);
+                prev[i] = head[h];
+                head[h] = int32_t(i);
+            }
     }
     b.letter(256);
     b.put(0, 7);
     uint32_t p = 1, q = 0;
-    for (auto c : in) {
-        p = (p + c) % 65521;
-        q = (q + p) % 65521;
+    for (size_t i = 0; i < n;) { // 5552 bytes are the most before the sums must be reduced
+        for (const size_t end = std::min(n, i + 5552); i < end; ++i) {
+            p += in[i];
+            q += p;
+        }
+        p %= 65521;
+        q %= 65521;
     }
     for (auto v : {q >> 8, q, p >> 8, p})
         out.push_back(static_cast<unsigned char>(v));
@@ -110,38 +129,76 @@ void four(Bytes &to, uint32_t v) {
         to.push_back(static_cast<unsigned char>(v >> s));
 }
 void chunk(Bytes &to, const char *name, const Bytes &data) {
+    static uint32_t table[256];
+    if (!table[1])
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k)
+                c = c >> 1 ^ (c & 1 ? 0xedb88320u : 0);
+            table[i] = c;
+        }
     four(to, uint32_t(data.size()));
     const size_t from = to.size();
     to.insert(to.end(), name, name + 4);
     to.insert(to.end(), data.begin(), data.end());
     uint32_t c = ~0u;
-    for (size_t i = from; i < to.size(); ++i) {
-        c ^= to[i];
-        for (int k = 0; k < 8; ++k)
-            c = c >> 1 ^ (c & 1 ? 0xedb88320u : 0);
-    }
+    for (size_t i = from; i < to.size(); ++i)
+        c = table[(c ^ to[i]) & 0xff] ^ c >> 8;
     four(to, ~c);
 }
-} // namespace
-Bytes pngOf(const unsigned char *bgr, unsigned w, unsigned h, size_t stride) {
-    Bytes out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, head, raw, packed;
+// row(y, to): the w * 3 bytes of row y as red, green, blue.  Each row goes as it is, as the steps from the pixel before
+// (Sub) or as the steps from the row above (Up): the one that leaves the smallest numbers
+template <class Row> Bytes pngFrom(unsigned w, unsigned h, Row row) {
+    Bytes out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, head, packed;
     four(head, w);
     four(head, h);
     for (int v : {8, 2, 0, 0, 0})
         head.push_back(static_cast<unsigned char>(v));
-    raw.reserve((size_t(w) * 3 + 1) * h);
+    const size_t wide = size_t(w) * 3;
+    Bytes raw((wide + 1) * h), now(wide), above(wide, 0), tried(wide);
     for (unsigned y = 0; y < h; ++y) {
-        const auto row = bgr + y * stride, above = y ? row - stride : nullptr;
-        raw.push_back(above ? 2 : 0);
-        for (unsigned x = 0; x < w; ++x)
-            for (int k = 2; k >= 0; --k)
-                raw.push_back(static_cast<unsigned char>(row[x * 3 + unsigned(k)] - (above ? above[x * 3 + unsigned(k)] : 0)));
+        row(y, now.data());
+        unsigned char *to = raw.data() + (wide + 1) * y;
+        unsigned long least = ~0ul;
+        for (int filter = 0; filter < 3; ++filter) {
+            unsigned long sum = 0;
+            for (size_t k = 0; k < wide; ++k) {
+                unsigned char v = now[k];
+                if (filter == 1)
+                    v = static_cast<unsigned char>(v - (k >= 3 ? now[k - 3] : 0));
+                else if (filter == 2)
+                    v = static_cast<unsigned char>(v - above[k]);
+                tried[k] = v;
+                sum += v < 128 ? v : 256u - v;
+            }
+            if (sum < least) {
+                least = sum;
+                to[0] = static_cast<unsigned char>(filter);
+                std::memcpy(to + 1, tried.data(), wide);
+            }
+        }
+        above.swap(now);
     }
     deflate(raw, packed);
     chunk(out, "IHDR", head);
     chunk(out, "IDAT", packed);
     chunk(out, "IEND", {});
     return out;
+}
+} // namespace
+Bytes pngOf(const unsigned char *bgr, unsigned w, unsigned h, size_t stride) {
+    return pngFrom(w, h, [&](unsigned y, unsigned char *to) {
+        const unsigned char *r = bgr + y * stride;
+        for (unsigned x = 0; x < w; ++x, r += 3, to += 3)
+            to[0] = r[2], to[1] = r[1], to[2] = r[0];
+    });
+}
+Bytes pngOfPixels(const uint32_t *xrgb, unsigned w, unsigned h, size_t stride) {
+    return pngFrom(w, h, [&](unsigned y, unsigned char *to) {
+        const uint32_t *r = xrgb + y * stride;
+        for (unsigned x = 0; x < w; ++x, to += 3)
+            to[0] = static_cast<unsigned char>(r[x] >> 16), to[1] = static_cast<unsigned char>(r[x] >> 8), to[2] = static_cast<unsigned char>(r[x]);
+    });
 }
 namespace {
 const unsigned char zigzag[64]{0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,

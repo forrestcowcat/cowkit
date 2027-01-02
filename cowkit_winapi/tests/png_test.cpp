@@ -39,6 +39,27 @@ int main() {
     for (size_t k = 0; same && k < px.size(); ++k)
         same = px[k] == (0xff000000u | uint32_t(bgr[k * 3 + 2]) << 16 | uint32_t(bgr[k * 3 + 1]) << 8 | bgr[k * 3]);
     CHECK(same);
+    {   // CowKit 0.39.31: the same picture from 32-bit pixels gives the same file; the three row filters are all taken (rows that
+        // are steps from the left, rows like the row above, rows of noise), and a picture of 1 x 1
+        std::vector<uint32_t> xrgb;
+        for (size_t k = 0; k < size_t(w) * h; ++k)
+            xrgb.push_back(0x55000000u | uint32_t(bgr[k * 3 + 2]) << 16 | uint32_t(bgr[k * 3 + 1]) << 8 | bgr[k * 3]);
+        CHECK(yours::pngOfPixels(xrgb.data(), w, h, w) == png);
+        std::vector<uint32_t> steps;
+        for (unsigned y = 0; y < 40; ++y)
+            for (unsigned x = 0; x < 90; ++x)
+                steps.push_back(y < 10 ? (x * 2 + y * 37) * 0x010101u & 0xffffffu : y < 25 ? (x * 7919u) & 0xffffffu : (next() << 8 | next()) & 0xffffffu);
+        const auto png2 = yours::pngOfPixels(steps.data(), 90, 40, 90);
+        std::vector<uint32_t> back;
+        CHECK(yours::pngRead(png2.data(), png2.size(), W, H, back) && W == 90 && H == 40);
+        bool same2 = back.size() == steps.size();
+        for (size_t k = 0; same2 && k < back.size(); ++k)
+            same2 = (back[k] & 0xffffffu) == steps[k];
+        CHECK(same2);
+        const uint32_t one = 0x123456u;
+        const auto png3 = yours::pngOfPixels(&one, 1, 1, 1);
+        CHECK(yours::pngRead(png3.data(), png3.size(), W, H, back) && W == 1 && H == 1 && (back[0] & 0xffffffu) == one);
+    }
     static const unsigned char small[]{
         137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,24,0,0,0,24,8,3,0,0,0,215,169,205,202,0,0,3,0,80,76,84,69,0,255,0,
         16,242,37,32,229,74,48,216,111,64,203,148,80,190,185,96,177,222,112,164,3,128,151,40,144,138,77,160,125,114,176,112,151,

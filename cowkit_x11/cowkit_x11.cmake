@@ -10,8 +10,24 @@
 #                          compiles 130 of its files as they are (libx11_reused.cmake) and uses its
 #                          headers (Xlibint.h ...).  In CowKit's packages that tree is not included;
 #                          a program brings its own (Consed: third_party/x11; later: not_cowkit).
+#   [patched] 0.39.29, requested by Forrest Cowcat (2027-01-01: "任何一步 混接都可以"): the backend is three parts, each with its switch:
+#     windows     COWKIT_X11_WINDOWS = QT | WIN32          (the older name COWKIT_X11_BACKEND still works)
+#     drawing     COWKIT_X11_DRAW = QPAINTER | GDI | GDI_QPAINTER   (the older name COWKIT_X11_WIN32_DRAW still works)
+#     presenting  what is built: COWKIT_X11_RHI (Qt's QRhi), COWKIT_X11_WIN32RHI (CowKit's Win32RHI); QPainter / GDI always.
+#                 Which one runs is asked at run time: COWKIT_X11_PRESENT = qt | win32rhi | auto, COWKIT_X11_RHI = <api> | off
+#     What goes with what (Windows, and Cygwin where the Qt has Windows' own windows; elsewhere only QT / QPAINTER / Qt):
+#       windows  drawing        presenting
+#       QT       QPAINTER       QPainter, QRhi, Win32RHI (0.39.29: qt/win32present_qt.cpp; QWINDOW windows)
+#       QT       GDI            QPainter, QRhi, Win32RHI (0.39.30: qt/backend_qt.cpp asks the drawing part for the pixels)
+#       QT       GDI_QPAINTER   the same
+#       WIN32    GDI            GDI, Win32RHI                    (no Qt: MineW)
+#       WIN32    GDI_QPAINTER   GDI, Win32RHI                    (Qt Gui linked for QPainter, no Qt window)
+#       WIN32    QPAINTER       GDI, Win32RHI                    (the same)
+#       WIN32    any            + QRhi with COWKIT_X11_WIN32_QRHI=ON (0.39.34: qt/qrhi_on_hwnd_qt.cpp; the HWND as a foreign
+#                               QWindow; Qt Gui is linked then, with GDI drawing too; used when asked for: COWKIT_X11_PRESENT=qt)
 #   COWKIT_X11_BACKEND     the window half (core/backend_draw.h):
 #                          QT    (tier 3b) Qt 6 windows (qt/backend_qt.cpp) + QPainter into QImages (qt/draw_qt.cpp)
+#                          (0.39.23: WIN32 with Cygwin too, drawing GDI)
 #                          WIN32 (tier 3a, [patched] 0.37.11 (tier 3a-M1), requested by Forrest Cowcat) Win32 windows
 #                                (win32/backend_win32.cpp).  Drawing, for now (3a's stepping stone): QPainter
 #                                (qt/draw_qt.cpp, so Qt Gui is still linked, but no QWindow is made); GDI
@@ -58,8 +74,35 @@ set(COWKIT_X11_BACKEND "QT" CACHE STRING "cowkit_x11's window half: QT (tier 3b)
 set_property(CACHE COWKIT_X11_BACKEND PROPERTY STRINGS QT WIN32)
 set(COWKIT_X11_WIN32_DRAW "GDI_QPAINTER" CACHE STRING "cowkit_x11 WIN32 backend's drawing: GDI_QPAINTER (GDI, checked against QPainter on request), QPAINTER, GDI (no Qt, 0.37.17)")
 set_property(CACHE COWKIT_X11_WIN32_DRAW PROPERTY STRINGS GDI_QPAINTER QPAINTER GDI)
+# [patched] 0.39.29, requested by Forrest Cowcat: the three parts' own names.  Empty: the older variable decides, as before.
+set(COWKIT_X11_WINDOWS "" CACHE STRING "cowkit_x11's window part: QT or WIN32 (empty: COWKIT_X11_BACKEND)")
+set_property(CACHE COWKIT_X11_WINDOWS PROPERTY STRINGS "" QT WIN32)
+set(COWKIT_X11_DRAW "" CACHE STRING "cowkit_x11's drawing part: QPAINTER, GDI or GDI_QPAINTER (empty: QPAINTER with QT windows, COWKIT_X11_WIN32_DRAW with WIN32 windows)")
+set_property(CACHE COWKIT_X11_DRAW PROPERTY STRINGS "" QPAINTER GDI GDI_QPAINTER)
+set(_ckx_qt_draw "")
+if(NOT COWKIT_X11_WINDOWS STREQUAL "")
+  set(COWKIT_X11_BACKEND "${COWKIT_X11_WINDOWS}")
+endif()
+if(NOT COWKIT_X11_DRAW STREQUAL "")
+  if(COWKIT_X11_BACKEND STREQUAL "WIN32")
+    set(COWKIT_X11_WIN32_DRAW "${COWKIT_X11_DRAW}")
+  elseif(COWKIT_X11_DRAW STREQUAL "GDI" OR COWKIT_X11_DRAW STREQUAL "GDI_QPAINTER")
+    # [patched] 0.39.30, requested by Forrest Cowcat: Qt windows with GDI drawing, where there is a GDI
+    if(NOT WIN32 AND NOT CYGWIN)
+      message(FATAL_ERROR "cowkit_x11: COWKIT_X11_DRAW=${COWKIT_X11_DRAW}: GDI is Windows' (and Cygwin's); QPAINTER here")
+    endif()
+    if(NOT COWKIT_X11_QT_WINDOWS STREQUAL "QWINDOW")
+      message(FATAL_ERROR "cowkit_x11: COWKIT_X11_DRAW=${COWKIT_X11_DRAW} with QWidget windows: NOT PORTED YET (QWINDOW windows)")
+    endif()
+    set(_ckx_qt_draw "${COWKIT_X11_DRAW}")
+  elseif(NOT COWKIT_X11_DRAW STREQUAL "QPAINTER")
+    message(FATAL_ERROR "cowkit_x11: COWKIT_X11_DRAW=${COWKIT_X11_DRAW}: QPAINTER, GDI or GDI_QPAINTER")
+  endif()
+endif()
 option(COWKIT_X11_RHI "cowkit_x11 (QT backend): build the QRhi presenter (used first when it works; QPainter always built)" ON)
 # [patched] 0.37.18 (tier 3a-R2), requested by Forrest Cowcat
+option(COWKIT_X11_WIN32_QRHI "cowkit_x11 (WIN32 backend): build Qt's QRhi presenter for the Win32 windows too (needs Qt; used with COWKIT_X11_PRESENT=qt)" OFF)
+set(_ckx_win32_qrhi OFF)
 option(COWKIT_X11_WIN32RHI "cowkit_x11 (WIN32 backend): present through CowKit's Win32RHI (Direct3D 11 / 12 / OpenGL / 9) when it works; GDI always built" ON)
 option(COWKIT_X11_TESTS "cowkit_x11: build x3btest and xdifftest and add them to ctest" ${PROJECT_IS_TOP_LEVEL})
 set(COWKIT_X11_QT_WINDOWS "QWINDOW" CACHE STRING "cowkit_x11's QT backend: a top-level X window is a QWINDOW or a WIDGET (QWidget)")
@@ -73,27 +116,44 @@ set(COWKIT_X11_TEST_LINK_OPTIONS "" CACHE STRING "cowkit_x11 tests: extra link o
 set(COWKIT_X11_EXCLUDE_SOURCES "" CACHE STRING "cowkit_x11: reused libX11 files to leave out, relative to COWKIT_X11_LIBX11_DIR (normally empty)")
 
 set(_ckx_dir ${CMAKE_CURRENT_LIST_DIR})
+# [patched] 0.39.27, requested by Forrest Cowcat: for a Motif program's own sources: its widgets as JSON (CowkitX11SaveWidgets).
+# It needs the program's Xt and Motif headers, so it is not in the cowkit_x11 library.
+set(COWKIT_X11_XM_WIDGETS_SOURCE ${CMAKE_CURRENT_LIST_DIR}/xm/widgets_xm.cpp CACHE INTERNAL "cowkit_x11: the source a Motif program adds for CowkitX11SaveWidgets")
 set(_ckx_l ${COWKIT_X11_LIBX11_DIR})
 
 if(COWKIT_X11_BACKEND STREQUAL "WIN32")
   # ([patched] 0.37.11 (tier 3a-M1), requested by Forrest Cowcat)
-  if(NOT WIN32)
+  # [patched] 0.39.23, requested by Forrest Cowcat (2026-12-31 "Cygwin 编 MINE  那就再补一条腿吧 走windows那套"): Cygwin too.  A Cygwin
+  # program is a Unix program (CMake: UNIX, not WIN32; no _WIN32) that may call Windows as well: the X side is built as on Linux,
+  # with Cygwin's C library; the windows, GDI and Win32RHI as on Windows.  GDI only: no Qt
+  if(NOT WIN32 AND NOT CYGWIN)
     message(FATAL_ERROR "cowkit_x11: COWKIT_X11_BACKEND=WIN32 is Windows only (use QT here)")
+  endif()
+  if(CYGWIN AND NOT COWKIT_X11_WIN32_DRAW STREQUAL "GDI")
+    message(FATAL_ERROR "cowkit_x11: on Cygwin COWKIT_X11_WIN32_DRAW=GDI only")
   endif()
   # [patched] 0.37.17 (tier 3a-M6), requested by Forrest Cowcat: GDI is real (no Qt)
   if(NOT COWKIT_X11_WIN32_DRAW STREQUAL "GDI" AND NOT COWKIT_X11_WIN32_DRAW STREQUAL "QPAINTER" AND
      NOT COWKIT_X11_WIN32_DRAW STREQUAL "GDI_QPAINTER")
     message(FATAL_ERROR "cowkit_x11: COWKIT_X11_WIN32_DRAW=${COWKIT_X11_WIN32_DRAW}: GDI, GDI_QPAINTER or QPAINTER")
   endif()
-  if(COWKIT_X11_RHI)
-    message(STATUS "cowkit_x11: COWKIT_X11_RHI (QRhi) is for the QT backend; off with WIN32 (its GPU path is COWKIT_X11_WIN32RHI)")   # 0.37.23: was "Win32RHI comes later"
+  # [patched] 0.39.34, requested by Forrest Cowcat: the last place of the table above.  Its own switch, OFF: MineW stays without Qt
+  if(COWKIT_X11_WIN32_QRHI)
+    if(NOT COWKIT_X11_WIN32RHI)
+      message(FATAL_ERROR "cowkit_x11: COWKIT_X11_WIN32_QRHI needs COWKIT_X11_WIN32RHI=ON (its presenters stand behind win32rhi.h's Presenter)")
+    endif()
+    set(_ckx_win32_qrhi ON)
+    set(COWKIT_X11_RHI ON)    # the QRhi's headers, shaders and libraries, found below as for Qt windows
+  elseif(COWKIT_X11_RHI)
+    message(STATUS "cowkit_x11: COWKIT_X11_RHI (QRhi) is for the QT backend; off with WIN32 (its GPU path is COWKIT_X11_WIN32RHI; "
+                   "QRhi on Win32 windows: COWKIT_X11_WIN32_QRHI=ON)")   # 0.37.23: was "Win32RHI comes later"
     set(COWKIT_X11_RHI OFF)
   endif()
 elseif(NOT COWKIT_X11_BACKEND STREQUAL "QT")
   message(FATAL_ERROR "cowkit_x11: COWKIT_X11_BACKEND=${COWKIT_X11_BACKEND}: QT or WIN32")
 endif()
 # [patched] 0.37.17: Qt only where something uses it (not with WIN32 + GDI: tier 3a itself)
-if(COWKIT_X11_BACKEND STREQUAL "WIN32" AND COWKIT_X11_WIN32_DRAW STREQUAL "GDI")
+if(COWKIT_X11_BACKEND STREQUAL "WIN32" AND COWKIT_X11_WIN32_DRAW STREQUAL "GDI" AND NOT _ckx_win32_qrhi)
   set(_ckx_qt OFF)
 else()
   set(_ckx_qt ON)
@@ -240,7 +300,7 @@ list(APPEND _ckx_xside ${_ckx_mi})
 # [patched] 0.37.35.08, requested by Forrest Cowcat: the graphics options (performance display, HDR, FXAA ...), portable; the
 # Windows calls they need, for both backends
 set(_ckx_gfx ${_ckx_dir}/graphics/gfxhud.cpp ${_ckx_dir}/graphics/gfxload.cpp ${_ckx_dir}/graphics/gfxscene.cpp)   # [patched] 0.37.35.10: gfxscene
-if(WIN32)
+if(WIN32 OR CYGWIN)   # [patched] 0.39.26: Cygwin with the QT backend too (qt/hwnd_qt.h)
   list(APPEND _ckx_gfx ${_ckx_dir}/graphics/gfxwin_win32.cpp)
 endif()
 # [patched] 0.37.11 (tier 3a-M1), requested by Forrest Cowcat: the window half and the drawing half, per backend
@@ -262,8 +322,24 @@ else()
   else()
     set(_ckx_qtwindows ${_ckx_dir}/qt/backend_qt.cpp)
   endif()
-  set(_ckx_qtside ${_ckx_qtwindows} ${_ckx_dir}/qt/backend_common_qt.cpp ${_ckx_dir}/qt/draw_qt.cpp ${_ckx_dir}/qt/rhipresent_qt.cpp
+  # [patched] 0.39.30, requested by Forrest Cowcat: the drawing part of Qt windows -- QPainter (as always), or GDI's (the files WIN32
+  # windows use), alone or with QPainter checking it
+  if(_ckx_qt_draw STREQUAL "GDI")
+    set(_ckx_qtdrawing ${_ckx_dir}/win32/draw_gdi.cpp ${_ckx_dir}/win32/draw_gdi_only.cpp)
+  elseif(_ckx_qt_draw STREQUAL "GDI_QPAINTER")
+    set(_ckx_qtdrawing ${_ckx_dir}/win32/draw_gdi.cpp ${_ckx_dir}/qt/draw_qt.cpp ${_ckx_dir}/qt/draw_bridge_qt.cpp)
+    set_source_files_properties(${_ckx_dir}/qt/draw_qt.cpp PROPERTIES COMPILE_DEFINITIONS COWKIT_X11_DRAW_QT_INNER)
+  else()
+    set(_ckx_qtdrawing ${_ckx_dir}/qt/draw_qt.cpp)
+  endif()
+  set(_ckx_qtside ${_ckx_qtwindows} ${_ckx_dir}/qt/backend_common_qt.cpp ${_ckx_qtdrawing} ${_ckx_dir}/qt/rhipresent_qt.cpp
                   ${_ckx_dir}/qt/graphics_qt.cpp)   # [patched] 0.37.35.08
+endif()
+if(_ckx_win32_qrhi AND NOT COWKIT_X11_RHI)
+  message(FATAL_ERROR "cowkit_x11: COWKIT_X11_WIN32_QRHI=ON, and this Qt has no QRhi a program can use (see the lines above)")
+endif()
+if(_ckx_win32_qrhi)   # [patched] 0.39.34: the presenter Qt windows use, and the piece that puts it on an HWND
+  list(APPEND _ckx_qtside ${_ckx_dir}/qt/rhipresent_qt.cpp ${_ckx_dir}/qt/qrhi_on_hwnd_qt.cpp)
 endif()
 if(COWKIT_X11_RHI)
   if(COWKIT_QT_MAJOR EQUAL 5)
@@ -274,13 +350,24 @@ if(COWKIT_X11_RHI)
   list(APPEND _ckx_qtside ${_ckx_dir}/qt/rhidraw_qt.cpp)    # 0.37.35.17: "drawn by the GPU"
 endif()
 # [patched] 0.37.18 (tier 3a-R2): Win32RHI's sources with the WIN32 backend
-if(COWKIT_X11_BACKEND STREQUAL "WIN32" AND COWKIT_X11_WIN32RHI)
+# [patched] 0.39.29, requested by Forrest Cowcat: and with QT windows where they can be Windows' own (Windows; Cygwin: asked at run
+# time, qt/hwnd_qt.h), QWINDOW ones: qt/win32present_qt.cpp.  present/choose_win32rhi.cpp: which API, for both window parts
+set(_ckx_qt_win32rhi OFF)
+if(COWKIT_X11_BACKEND STREQUAL "QT" AND COWKIT_X11_WIN32RHI AND (WIN32 OR CYGWIN) AND COWKIT_X11_QT_WINDOWS STREQUAL "QWINDOW")
+  set(_ckx_qt_win32rhi ON)
+  list(APPEND _ckx_qtside ${_ckx_dir}/qt/win32present_qt.cpp)
+endif()
+if((COWKIT_X11_BACKEND STREQUAL "WIN32" AND COWKIT_X11_WIN32RHI) OR _ckx_qt_win32rhi)
+  list(APPEND _ckx_qtside ${_ckx_dir}/present/choose_win32rhi.cpp)
   list(APPEND _ckx_qtside ${_ckx_dir}/../win32rhi/win32rhi.cpp ${_ckx_dir}/../win32rhi/d3d11/rhi_d3d11.cpp
        ${_ckx_dir}/../win32rhi/gles/rhi_gles.cpp
        ${_ckx_dir}/../win32rhi/vulkan/rhi_vulkan.cpp
        ${_ckx_dir}/../win32rhi/opengl/rhi_opengl.cpp  # 0.37.31.02, requested by Forrest Cowcat
        ${_ckx_dir}/../win32rhi/d3d9/rhi_d3d9.cpp  # 0.37.31.01, requested by Forrest Cowcat
        ${_ckx_dir}/../win32rhi/d3d12/rhi_d3d12.cpp)   # [patched] 0.37.19 (tier 3a-R3): + Direct3D 12
+endif()
+if(_ckx_qt)   # [patched] 0.39.30: Qt's application object, for whichever part uses Qt
+  list(APPEND _ckx_qtside ${_ckx_dir}/qt/app_qt.cpp)
 endif()
 add_library(cowkit_x11_objects OBJECT ${_ckx_xside} ${_ckx_qtside} ${_ckx_gfx})
 # [patched] 0.39.16, requested by Forrest Cowcat (tier 5c): in a program where YOURS has the names of user32's functions,
@@ -345,6 +432,10 @@ if(COWKIT_X11_BACKEND STREQUAL "WIN32")
     target_compile_definitions(cowkit_x11_objects PRIVATE COWKIT_X11_WIN32RHI)   # 0.37.18
     message(STATUS "cowkit_x11: Win32RHI presenter ON (Direct3D 11 first, GDI when it cannot)")
   endif()
+  if(_ckx_win32_qrhi)
+    target_compile_definitions(cowkit_x11_objects PRIVATE COWKIT_X11_WIN32_WINDOWS_QRHI)   # 0.39.34
+    message(STATUS "cowkit_x11: QRhi presenter for the Win32 windows ON (used when asked for: COWKIT_X11_PRESENT=qt)")
+  endif()
   if(_ckx_qt)
     message(STATUS "cowkit_x11: backend WIN32 (tier 3a): Win32 windows, drawing ${COWKIT_X11_WIN32_DRAW}")
   else()
@@ -352,6 +443,14 @@ if(COWKIT_X11_BACKEND STREQUAL "WIN32")
   endif()
 else()
   message(STATUS "cowkit_x11: backend QT (tier 3b), windows ${COWKIT_X11_QT_WINDOWS}: QRhi presenter ${COWKIT_X11_RHI} (QPainter presenter always built)")
+  if(_ckx_qt_draw)   # [patched] 0.39.30
+    target_compile_definitions(cowkit_x11_objects PRIVATE COWKIT_X11_QT_DRAW_GDI)
+    message(STATUS "cowkit_x11: Qt windows, drawing ${_ckx_qt_draw}")
+  endif()
+  if(_ckx_qt_win32rhi)   # [patched] 0.39.29
+    target_compile_definitions(cowkit_x11_objects PRIVATE COWKIT_X11_QT_WIN32RHI)
+    message(STATUS "cowkit_x11: Win32RHI presenter for the Qt windows ON (used when asked for: COWKIT_X11_PRESENT=win32rhi)")
+  endif()
 endif()
 
 # The header rule, checked at every build: core/ Xlib/ Xext/ include no Qt header, qt/ no X header,
@@ -386,7 +485,7 @@ target_include_directories(cowkit_x11 PUBLIC ${_ckx_l}/include ${_ckx_dir}/inclu
 if(_ckx_qt)
   target_link_libraries(cowkit_x11 PUBLIC ${_ckx_qtlib})
 endif()
-if(COWKIT_X11_BACKEND STREQUAL "WIN32")
+if(COWKIT_X11_BACKEND STREQUAL "WIN32" OR CYGWIN OR _ckx_qt_draw)   # ([patched] 0.39.26: Cygwin with the QT backend: graphics/gfxwin_win32.cpp)
   target_link_libraries(cowkit_x11 PUBLIC user32 gdi32 advapi32)   # advapi32: the saved choice in the registry
 endif()
 if(WIN32)
@@ -396,6 +495,14 @@ endif()
 
 # --- cowkit_x11_xext: the shape stub in place of libXext ---
 add_library(cowkit_x11_xext STATIC ${_ckx_dir}/Xext/XShape.cpp)
+# [patched] 0.39.20, requested by Forrest Cowcat: a static Qt 5 adds the files that register its plugins (Qt5Gui_*_Import.cpp) to every
+# target that uses it.  They belong to the programs only; and in an X library they find X11/Xthreads.h where MSVC's <atomic> wants
+# its own xthreads.h (Windows: capitals make no difference).  Your own libraries that use X11's headers: the same line.
+if(_ckx_qt AND COWKIT_QT_MAJOR EQUAL 5 AND Qt5Gui_PLUGINS)
+  foreach(_t cowkit_x11_objects cowkit_x11 cowkit_x11_xext)
+    set_property(TARGET ${_t} PROPERTY QT_NO_PLUGINS ${Qt5Gui_PLUGINS})
+  endforeach()
+endif()
 target_compile_definitions(cowkit_x11_xext PRIVATE ${_ckx_xside_defines})
 target_compile_options(cowkit_x11_xext PRIVATE ${_ckx_own_options})
 target_include_directories(cowkit_x11_xext PRIVATE ${_ckx_l}/include ${_ckx_l}/libX11/src ${COWKIT_X11_EXTRA_INCLUDE_DIRS})
@@ -419,7 +526,8 @@ if(COWKIT_X11_TESTS)
   # tests/xfont_ref, drawn by Xvfb with tests/xdiff_make_reference.sh)
   # [patched] 0.37.23.01, requested by Forrest Cowcat: + xephemtest (the four calls found missing while porting XEphem)
   # [patched] 0.37.35.08, requested by Forrest Cowcat: + xgraphicstest (the graphics options on X windows)
-  foreach(_t x3btest xdifftest xpresenttest xfilltest xfonttest xephemtest xgraphicstest xgpudrawtest)
+  # [patched] 0.39.27, requested by Forrest Cowcat: + xremotetest (pictures and windows written to files; the folder of COWKIT_X11_REMOTE)
+  foreach(_t x3btest xdifftest xpresenttest xfilltest xfonttest xephemtest xgraphicstest xgpudrawtest xexittest xremotetest)
     add_executable(${_t} ${_ckx_dir}/tests/${_t}.c)
     target_compile_definitions(${_t} PRIVATE ${COWKIT_X11_LIBX11_DEFINES})
     target_compile_options(${_t} PRIVATE ${_ckx_own_options})
@@ -436,10 +544,32 @@ if(COWKIT_X11_TESTS)
           ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:${_ckx_Q}::Core>")
     endif()
   endforeach()
+  # [patched] 0.39.20, requested by Forrest Cowcat: screens with different scales (the Win32 backend; Qt's follows them by itself)
+  if(COWKIT_X11_BACKEND STREQUAL "WIN32")
+    add_executable(xscreenstest ${_ckx_dir}/tests/xscreenstest.c ${_ckx_dir}/tests/xscreenstest_win32.cpp)
+    target_compile_definitions(xscreenstest PRIVATE ${COWKIT_X11_LIBX11_DEFINES})
+    target_compile_options(xscreenstest PRIVATE ${_ckx_own_options})
+    target_link_libraries(xscreenstest PRIVATE cowkit_x11)
+    target_link_options(xscreenstest PRIVATE ${COWKIT_X11_TEST_LINK_OPTIONS})
+    set_target_properties(xscreenstest PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    if(TARGET cowkit_x11_data)
+      add_dependencies(xscreenstest cowkit_x11_data)
+    endif()
+    foreach(_how screens screens_gdi)
+      add_test(NAME cowkit_x11_x${_how}test COMMAND xscreenstest WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+      set_tests_properties(cowkit_x11_x${_how}test PROPERTIES PASS_REGULAR_EXPRESSION "XSCREENSTEST RESULT: PASS" RUN_SERIAL TRUE)
+      if(_ckx_qt AND NOT CMAKE_VERSION VERSION_LESS 3.22)
+        set_tests_properties(cowkit_x11_x${_how}test PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:${_ckx_Q}::Core>")
+      endif()
+    endforeach()
+    set_property(TEST cowkit_x11_xscreens_gditest APPEND PROPERTY ENVIRONMENT "COWKIT_X11_RHI=off")
+  endif()
   target_compile_definitions(xdifftest PRIVATE "XDIFF_REF_DIR=\"${_ckx_dir}/tests/xdiff_ref\"")
   target_compile_definitions(xfonttest PRIVATE "XFONT_REF_DIR=\"${_ckx_dir}/tests/xfont_ref\"")
   set_tests_properties(cowkit_x11_xfonttest PROPERTIES PASS_REGULAR_EXPRESSION "XFONTTEST RESULT: PASS")
   set_tests_properties(cowkit_x11_x3btest PROPERTIES PASS_REGULAR_EXPRESSION "X3BTEST RESULT: PASS")
+  set_tests_properties(cowkit_x11_xremotetest PROPERTIES PASS_REGULAR_EXPRESSION "XREMOTETEST RESULT: PASS")
   set_tests_properties(cowkit_x11_xdifftest PROPERTIES PASS_REGULAR_EXPRESSION "XDIFFTEST RESULT: PASS")
   set_tests_properties(cowkit_x11_xfilltest PROPERTIES PASS_REGULAR_EXPRESSION "XFILLTEST RESULT: PASS")
   set_tests_properties(cowkit_x11_xephemtest PROPERTIES PASS_REGULAR_EXPRESSION "XEPHEMTEST RESULT: PASS")
@@ -475,6 +605,23 @@ if(COWKIT_X11_TESTS)
     set_tests_properties(cowkit_x11_xpresenttest_qpainter PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:${_ckx_Q}::Core>")
   endif()
+  # [patched] 0.39.29, requested by Forrest Cowcat: Qt windows presented by Win32RHI (qt/win32present_qt.cpp): the screen shows the X
+  # picture with it too -- automatic (Direct3D 11 first), Direct3D 9, and after a present that failed (QPainter from then on).
+  # SKIP where the screen cannot be read; where no API of Win32RHI starts Qt presents, and the test says so and passes.
+  if(_ckx_qt_win32rhi)
+    foreach(_v IN ITEMS "win32rhi;COWKIT_X11_PRESENT=win32rhi" "win32rhi_d3d9;COWKIT_X11_PRESENT=win32rhi\;COWKIT_X11_RHI=d3d9"
+                        "win32rhi_fail;COWKIT_X11_PRESENT=win32rhi\;COWKIT_X11_RHI_TEST_FAIL=1")
+      list(GET _v 0 _n)
+      list(GET _v 1 _e)
+      add_test(NAME cowkit_x11_xpresenttest_${_n} COMMAND xpresenttest WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+      set_tests_properties(cowkit_x11_xpresenttest_${_n} PROPERTIES
+          PASS_REGULAR_EXPRESSION "XPRESENTTEST RESULT: (PASS|SKIP)" ENVIRONMENT "${_e}")
+      if(WIN32 AND NOT CMAKE_VERSION VERSION_LESS 3.22)
+        set_tests_properties(cowkit_x11_xpresenttest_${_n} PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:${_ckx_Q}::Core>")
+      endif()
+    endforeach()
+  endif()
   # [patched] 0.37.18 (tier 3a-R2), requested by Forrest Cowcat: with Win32RHI, xpresenttest also through a lost device
   # (COWKIT_X11_RHI_TEST_LOSE: Direct3D 11 started again) and a failed present (COWKIT_X11_RHI_TEST_FAIL: GDI
   # from then on) -- the picture on the screen must stay the X picture either way
@@ -500,6 +647,19 @@ if(COWKIT_X11_TESTS)
       add_test(NAME cowkit_x11_xpresenttest_d3d12 COMMAND xpresenttest WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
       set_tests_properties(cowkit_x11_xpresenttest_d3d12 PROPERTIES
           PASS_REGULAR_EXPRESSION "XPRESENTTEST RESULT: (PASS|SKIP)" ENVIRONMENT "COWKIT_X11_RHI=d3d12")
+    endif()
+    # [patched] 0.39.34, requested by Forrest Cowcat: Win32 windows presented by Qt's QRhi (qt/qrhi_on_hwnd_qt.cpp): the screen shows
+    # the X picture; a lost device is made again and QRhi goes on; a failed present, or QRhi switched off, goes on with
+    # Win32RHI or GDI.
+    if(_ckx_win32_qrhi)
+      foreach(_v IN ITEMS "qrhi;COWKIT_X11_PRESENT=qt" "qrhi_lose;COWKIT_X11_PRESENT=qt\;COWKIT_X11_RHI_TEST_LOSE=1"
+                          "qrhi_fail;COWKIT_X11_PRESENT=qt\;COWKIT_X11_RHI_TEST_FAIL=1" "qrhi_off;COWKIT_X11_PRESENT=qt\;COWKIT_X11_RHI=off")
+        list(GET _v 0 _n)
+        list(GET _v 1 _e)
+        add_test(NAME cowkit_x11_xpresenttest_${_n} COMMAND xpresenttest WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+        set_tests_properties(cowkit_x11_xpresenttest_${_n} PROPERTIES
+            PASS_REGULAR_EXPRESSION "XPRESENTTEST RESULT: (PASS|SKIP)" ENVIRONMENT "${_e}")
+      endforeach()
     endif()
     # 0.37.31.02, requested by Forrest Cowcat: assert backend identity and visible pixels.
     if(WIN32 AND COWKIT_X11_BACKEND STREQUAL "WIN32" AND COWKIT_X11_WIN32RHI)

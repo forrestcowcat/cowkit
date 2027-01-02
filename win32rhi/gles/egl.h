@@ -1,7 +1,7 @@
 // CowKit (c) 2026 Forrest Cowcat. MIT, see LICENSE.
 #pragma once
 #include "es_pipeline.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 #define CK_EGL_CALL __stdcall
 #else
 #define CK_EGL_CALL

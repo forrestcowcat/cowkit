@@ -1418,7 +1418,8 @@ miArcJoin(DrawablePtr pDraw, GCPtr pGC, miArcFacePtr pLeft,
         pArcPts[1].y = center.y;
         pArcPts[2].x = corner.x;
         pArcPts[2].y = corner.y;
-        if ((cpt = miGetArcPts(&arc, 3, &pArcPts))) {
+        cpt = miGetArcPts(&arc, 3, &pArcPts);
+        if (cpt) {
             /* by drawing with miFillSppPoly and setting the endpoints of the arc
              * to be the corners, we assure that the cap will meet up with the
              * rest of the line */
@@ -1540,7 +1541,8 @@ miRoundCap(DrawablePtr pDraw,
             arc.angle2 += 360.0;
     }
     pArcPts = (SppPointPtr) NULL;
-    if ((cpt = miGetArcPts(&arc, 0, &pArcPts))) {
+    cpt = miGetArcPts(&arc, 0, &pArcPts);
+    if (cpt) {
         /* by drawing with miFillSppPoly and setting the endpoints of the arc
          * to be the corners, we assure that the cap will meet up with the
          * rest of the line */
@@ -1704,7 +1706,8 @@ miGetArcPts(SppArcPtr parc,     /* points to an arc */
     count++;
 
     cdt = 2 * miDcos(dt);
-    if (!(poly = reallocarray(*ppPts, cpt + count, sizeof(SppPointRec))))
+    poly = reallocarray(*ppPts, cpt + count, sizeof(SppPointRec));
+    if (!poly)
         return 0;
     *ppPts = poly;
 

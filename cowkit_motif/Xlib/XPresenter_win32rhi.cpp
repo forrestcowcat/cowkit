@@ -24,9 +24,11 @@
  * again, at most three times. */
 
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "win32rhi.h"
+#include "../../cowkit_x11/present/choose_win32rhi.h"
 #include "../../cowkit_x11/graphics/gfxfeed.h"
 #include "XCanvas.h"
 #include "XPresenter.h"
@@ -39,44 +41,50 @@ int nlive;		/* presenters there are: stop() only with none */
 int nlost;
 bool failed;		/* given up for good */
 
+/* [patched] CowKit 0.39.32, requested by Forrest Cowcat (2027-01-01: "发现有邪度一高一低的 留 斜度高的 或者两者各取所邪"):
+ * which API to start is cowkit_x11/present/choose_win32rhi.cpp's to say, the rules MINE's own two window parts use.
+ * This file had a list of its own (0.38.x) that had fallen behind: no OpenGL ES, a COWKIT_X11_RHI value was read as
+ * typed (" D3D9" was "no such API"), and a saved key this build has not was silently automatic.
+ */
+std::string
+lowerEnv (const char *name)
+{
+	const char *v = std::getenv (name);
+	std::string s = v ? v : "";
+	size_t a = s.find_first_not_of (" \t\r\n");
+	size_t b = s.find_last_not_of (" \t\r\n");
+
+	s = a == std::string::npos ? "" : s.substr (a, b-a+1);
+	for (char &c : s)
+	    if (c >= 'A' && c <= 'Z')
+		c = (char)(c - 'A' + 'a');
+	return (s);
+}
+
 bool
 startDevice (std::string &why)
 {
-	static const win32rhi::Api order[] = {win32rhi::Api::D3D11, win32rhi::Api::D3D12,
-	    win32rhi::Api::OpenGL, win32rhi::Api::D3D9, win32rhi::Api::Vulkan};
-	const char *want = std::getenv ("COWKIT_X11_RHI");
-	const char *soft = std::getenv ("COWKIT_X11_RHI_SOFTWARE");
-	std::string w = want ? want : "auto";
-	bool sw = soft && *soft == '1';
-
 	if (win32rhi::started() != win32rhi::Api::None)
 	    return (true);
 	if (failed)
 	    return (false);
-	if (w == "off")
+
+	std::string env = lowerEnv ("COWKIT_X11_RHI");
+	cowx11::be::Win32RhiChoice c = cowx11::be::chooseWin32Rhi (env, XPresenter::preferred(),
+	    lowerEnv ("COWKIT_X11_RHI_SOFTWARE") == "1", lowerEnv ("COWKIT_X11_RHI_TEST_REFUSE"));
+
+	if (c.on)
+	    return (true);
+	if (c.envOff)
 	    why = "COWKIT_X11_RHI=off";
-	else if (!w.empty() && w != "auto") {
-	    win32rhi::Api a = win32rhi::apiOfKey (w);
-	    if (a == win32rhi::Api::None)
-		why = "COWKIT_X11_RHI=" + w + ": no such API";
-	    else if (win32rhi::start (a, sw, why))
-		return (true);
-	} else if (XPresenter::preferred() == "off")
+	else if (c.envUnknown)
+	    why = "COWKIT_X11_RHI=" + env + ": no such API";
+	else if (c.savedOff)
 	    why = "off: chosen in the menu";
 	else {
-	    win32rhi::Api first = win32rhi::apiOfKey (XPresenter::preferred());
-	    std::vector<win32rhi::Api> list;
-	    if (first != win32rhi::Api::None)
-		list.push_back (first);
-	    for (win32rhi::Api a : order)
-		if (a != first)
-		    list.push_back (a);
-	    for (win32rhi::Api a : list) {
-		std::string y;
-		if (win32rhi::start (a, sw, y))
-		    return (true);
-		why += (why.empty() ? "" : "; ") + y;
-	    }
+	    why = c.note + c.notPossible;
+	    while (!why.empty() && (why.back() == ' ' || why.back() == ';'))
+		why.pop_back();
 	}
 	failed = true;
 	return (false);

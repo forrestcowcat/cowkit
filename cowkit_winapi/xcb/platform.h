@@ -52,6 +52,15 @@ void box(const Draw &, RECT);
 void roundBox(const Draw &, RECT, int cx, int cy);
 // ---- text.cpp
 void text(const Draw &, POINT, const std::wstring &);
+// ---- fonts.cpp, or winx/mine/fonts_android.cpp ([patched] 0.39.21, requested by Forrest Cowcat)
+struct FontFile {
+    std::string file;
+    int index{};
+    bool bold{}, italic{}; // the file's own letters are
+};
+bool findFont(const std::string &name, bool bold, bool italic, FontFile &); // the nearest there is
+std::string findEmoji();                                                    // a font with coloured ones; empty: none
+std::vector<std::string> fontNames();
 #endif
 void closeFonts();
 std::string utf8(const std::wstring &);

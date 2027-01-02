@@ -1,7 +1,7 @@
-# YOURS · 把一个 Windows 程序的源码编到 Linux 上（CowKit 0.39.18）
+# YOURS · 把一个 Windows 程序的源码编到 Linux 上（CowKit 0.39.31）
 
     set(YOURS_PLATFORM xcb CACHE STRING "")                  # 不走 Qt；qt 也行
-    include(third_party/cowkit_0.39.18/cowkit_winapi/cowkit_winapi.cmake)
+    include(third_party/cowkit_0.39.34/cowkit_winapi/cowkit_winapi.cmake)
     add_executable(app ...)
     target_compile_definitions(app PRIVATE UNICODE _UNICODE)
     target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)   # WinMain 或 wWinMain
@@ -438,8 +438,8 @@ YOURS 编进 exe 以后占了 `ShowWindow`、`GetDC` 这些名字。exe 里别�
     set(COWKIT_X11 ON CACHE BOOL "")                  # 其他 COWKIT_* 用不着的都关掉
     set(COWKIT_X11_BACKEND QT CACHE STRING "")
     set(COWKIT_X11_LIBX11_DIR <Consed>/third_party/x11 CACHE PATH "")
-    add_subdirectory(third_party/cowkit_0.39.18)      # 先有 cowkit_x11
-    include(third_party/cowkit_0.39.18/cowkit_winapi/cowkit_winapi.cmake)
+    add_subdirectory(third_party/cowkit_0.39.34)      # 先有 cowkit_x11
+    include(third_party/cowkit_0.39.34/cowkit_winapi/cowkit_winapi.cmake)
 
 程序是 Win32 的，窗口变成 X 的，X 又在程序自己里面（cowkit_x11），最后由 Qt 6 放到桌面上。X11 桌面、Wayland、offscreen 都行。屏幕比例跟 Qt 走，字按大的画。
 

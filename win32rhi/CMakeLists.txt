@@ -44,6 +44,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_library(cowkit_win32rhi STATIC win32rhi.cpp vulkan/rhi_vulkan.cpp opengl/rhi_opengl_x11.cpp)   # 0.38.11: OpenGL (EGL, GLX), opened at run time too
   target_include_directories(cowkit_win32rhi PRIVATE "${COWKIT_XCB_INCLUDE}")
   target_link_libraries(cowkit_win32rhi PRIVATE "${COWKIT_XCB_LIBRARY}" ${CMAKE_DL_LIBS})
+elseif(ANDROID)
+  # [patched] CowKit 0.39.21, requested by Forrest Cowcat: the interface alone, start() says no.  A program there is shown by MINE through
+  # Qt's QRhi (Vulkan).  Win32RHI's own Vulkan on an Android window (VK_KHR_android_surface): NOT PORTED YET
+  add_library(cowkit_win32rhi STATIC win32rhi.cpp)
 else()
   message(FATAL_ERROR "CowKit presentation backends require Windows, macOS or Linux")
 endif()

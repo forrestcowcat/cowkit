@@ -1,4 +1,4 @@
-# CowKit 0.39.19
+# CowKit 0.39.34
 
 English · [中文](README.zh-CN.md)
 
@@ -70,7 +70,7 @@ Forrest Cowcat's own parts, in the namespace `cowkit::originals`. Most need Qt.
 #### Android
 `cowkit_originals/android/` adds what a Qt Widgets program lacks on Android:
 - A desktop that gives every window a title bar and a frame, so windows can be moved, stacked and switched.
-- Touch as a mouse, directly or as a touchpad: a long press is the right button, two fingers are the wheel, and there is a middle button.
+- Touch as a mouse, directly or as a touchpad: a long press is the right button, two fingers are the wheel (flick them and it goes on, slower and slower), two fingers apart or together zoom, a pen is the mouse at its tip (its button the right one, the hand ignored), and there is a middle button.
 - Zoom and interface size, a console on the screen, a wallpaper.
 - Running command line programs from the APK, asking for storage permission, and turning a file picker's address into a real path.
 
@@ -94,8 +94,10 @@ XEphem's Win32 version uses the second half.
 
 - Two window backends: `QT` (Qt 6, or Qt 5.15 with `COWKIT_QT_MAJOR=5`) and `WIN32` (Windows only, can do entirely without Qt).
 - To the screen: the QT backend uses QRhi or QPainter, the WIN32 backend Win32RHI or GDI. When the graphics card cannot be used, the second of each pair takes over.
-- `graphics/` serves Motif and Win32 programs alike: a performance display, HDR, anti-aliasing, and lines and shapes drawn by the graphics card itself (MSAA).
+- `graphics/` serves Motif and Win32 programs alike: a performance display, HDR, anti-aliasing (FXAA, with any graphics API), and lines and shapes drawn by the graphics card itself (MSAA).
 - Top-level windows can be `QWidget`s (`COWKIT_X11_QT_WINDOWS=WIDGET`), so that they fit into the Android desktop.
+- A program built on it can be used from outside, unchanged, with no screen: it writes pictures (PNG) and its windows and widgets (JSON), and takes clicks and keys through a folder (`COWKIT_X11_REMOTE`). For tests, scripts and AIs: [cowkit_x11/remote](cowkit_x11/remote/README.md).
+- Its backend is three parts that can be mixed: windows (Qt or Win32), drawing (QPainter or GDI) and presenting (QPainter, QRhi, GDI, Win32RHI). 0.39.29: Qt windows presented by Win32RHI (`COWKIT_X11_PRESENT=win32rhi`). 0.39.30: Qt windows with GDI drawing (`-DCOWKIT_X11_DRAW=GDI`). The table of what goes with what is at the top of `cowkit_x11/cowkit_x11.cmake`.
 
 You supply a libX11 source tree and name it with `COWKIT_X11_LIBX11_DIR`. Motif and Xt also come with your program. X extensions the ports did not need are missing, and SHAPE is only a stub.
 
@@ -140,7 +142,7 @@ Two platform layers: `xcb` (Linux, no Qt: windows through xcb, text through Free
 In your program's CMake:
 ```cmake
 set(YOURS_PLATFORM xcb CACHE STRING "")
-include(third_party/cowkit_0.39.19/cowkit_winapi/cowkit_winapi.cmake)
+include(third_party/cowkit_0.39.34/cowkit_winapi/cowkit_winapi.cmake)
 target_link_libraries(app PRIVATE CowKit::WinApiMain CowKit::WinApi)
 cowkit_winapi_rc(app app.rc)
 ```
@@ -168,7 +170,7 @@ A graphics layer that puts a 32-bit picture from memory on a window, **with no Q
 - With Direct3D 11 you can hand it triangles, which the graphics card draws with MSAA.
 - `win32rhi/qt/` is an optional adapter for Qt 5 and Qt 6 programs.
 
-It can be used alone: `add_subdirectory(cowkit_0.39.19/win32rhi)`, then link `CowKit::Win32RHI`.
+It can be used alone: `add_subdirectory(cowkit_0.39.34/win32rhi)`, then link `CowKit::Win32RHI`.
 
 ## Using it
 
@@ -176,7 +178,7 @@ Put the whole folder in your project and switch on the layers you want in CMake 
 ```cmake
 set(COWKIT_QT ON CACHE BOOL "" FORCE)          # for cowkit_juce_qt
 set(COWKIT_ORIGINALS ON CACHE BOOL "" FORCE)   # for cowkit_originals
-add_subdirectory(third_party/cowkit_0.39.19)
+add_subdirectory(third_party/cowkit_0.39.34)
 target_link_libraries(my_audio PRIVATE cowkit_juce)
 target_link_libraries(my_gui   PRIVATE cowkit_juce_qt cowkit_originals)
 ```

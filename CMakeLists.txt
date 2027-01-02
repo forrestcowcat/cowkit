@@ -14,7 +14,7 @@
 # "To John Ioannidis, your code fire burns forever in this repository."
 
 cmake_minimum_required(VERSION 3.21)
-project(cowkit VERSION 0.39.19 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
+project(cowkit VERSION 0.39.34 DESCRIPTION "CowKit, the Cowcat SDK: the pieces other GUI toolkits have and Qt does not" LANGUAGES C CXX)   # full number in VERSION.txt (CMake takes four at most); 0.37.4: C too (cowkit_x11 compiles libX11's .c files)
 
 # [patched] CowKit 0.37.40.00, requested by Forrest Cowcat (2026-12-23 16:25, the Nestopia line's fix as the rule): no file in this
 # folder may have the name of a standard C++ header, in any case.  A program has this folder on its include path;

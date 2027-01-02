@@ -36,6 +36,7 @@
 #include "../core/backend.h"
 #include "../core/scenetap.h"   // 0.37.35.17
 #include "rhipresent_qt.h"
+#include "app_qt.h"   // [patched] 0.39.30
 
 #include <QAbstractEventDispatcher>
 #include <QBackingStore>
@@ -82,6 +83,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>   // MessageBeep
+#include <ole2.h>      // OleFlushClipboard ([patched] 0.39.20)
 // [patched] qt3b_m1_03 (requested by Forrest Cowcat): winuser.h makes PaintState a macro (for its
 // DrawStateA / DrawStateW); backend.h's be::PaintState would turn into DrawStateW below this line
 #undef PaintState
@@ -108,76 +110,24 @@ namespace be {
 namespace qtdraw {
 #endif
 
-static QGuiApplication* ownApp = nullptr;   // the application object, if cowkit_x11 made it
-
-// [patched] qt3b_m45_05 (requested by Forrest Cowcat): X programs end with exit() (Consed does,
-// so do the Motif tests), often without XCloseDisplay, and the QGuiApplication made below was
-// then never deleted.  Qt frees the main thread's QThreadStorage data only when the application
-// object goes, so on Windows its storage objects went at DLL unload with data still set:
-// "QThreadStorage: entry N destroyed before end of thread".  At exit, before the DLLs are
-// unloaded, the top-level windows go first, then the application object (only one cowkit_x11
-// made itself).  exit() does not return, so it does not matter that this may run from inside
-// an event that one of these windows is handling.
-// Windows only: there the program's atexit handlers run before any DLL is unloaded, so Qt's own
-// global objects are all still there.  Elsewhere (Linux: shared libraries' statics end in the same
-// list as atexit, last made first gone) Qt's font cache storage, made after this handler was
-// registered, would already be gone, and deleting the application object crashed in
-// QFontDatabase (seen on Linux); there the message is not printed anyway.
-#ifdef Q_OS_WIN
-static void cleanUpAtExit()
-{
-    if (!ownApp)
-        return;
-    const QWindowList tops = QGuiApplication::topLevelWindows();
-    for (QWindow* w : tops)
-        delete w;   // cowkit_x11's TopWindows (each frees its surface)
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    delete ownApp;
-    ownApp = nullptr;
-}
-#endif
-
-
 // [patched] CowKit 0.37.11 (tier 3a-M1), requested by Forrest Cowcat: the application object and the
 // exit clean-up, from backend_qt.cpp's init().  (0.37.17: no fonts here any more; with Win32 windows the
 // application object is still made -- Qt's own platform, no window -- as QPainter's surroundings.)
+// [patched] 0.39.30, requested by Forrest Cowcat: the application object itself is qt/app_qt.cpp's now, so that Qt windows have one
+// when this file is not built (COWKIT_X11_DRAW=GDI); what happens here is what happened before
 void drawInit()
 {
-    if (!QGuiApplication::instance()) {
-        static int argc = 1;
-        static char name[] = "cowkit_x11";
-        static char* argv[] = { name, nullptr };
-#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
-        // [patched] 0.37.23.02, requested by Forrest Cowcat (XEphem on WSLg, 2026-12-19 20:46-20:49): where both
-        // Wayland and X are there (WSLg, most desktops), Qt 6 takes Wayland, and Wayland gives a program neither
-        // its windows' places on the screen nor pointer grabs outside popups ("This plugin supports grabbing the
-        // mouse only for popup windows"): Motif's menus came up anywhere on the screen.  X programs need both,
-        // so with a DISPLAY and no QT_QPA_PLATFORM of the user's own, Qt goes through X (xcb).
-        if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") && !qEnvironmentVariableIsEmpty("DISPLAY"))
-            qputenv("QT_QPA_PLATFORM", "xcb");
-#endif
-#ifdef COWKIT_X11_QT_WIDGET
-        ownApp = new QApplication(argc, argv);
-#else
-        ownApp = new QGuiApplication(argc, argv);
-#endif
-        QGuiApplication::setQuitOnLastWindowClosed(false);
-#ifdef Q_OS_WIN
-        std::atexit(cleanUpAtExit);   // qt3b_m45_05, see cleanUpAtExit
-#endif
-    }
+    qtAppInit();
 }
 
 void drawShutdown()
 {
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    delete ownApp;
-    ownApp = nullptr;
+    qtAppShutdown();
 }
 
 void drawIdle()
 {
-    QCoreApplication::sendPostedEvents();
+    qtAppIdle();
 }
 
 // ---- surfaces

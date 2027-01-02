@@ -25,7 +25,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 #include <dxgi1_6.h>
 #endif   // 0.38.08, requested by Forrest Cowcat: on YOURS (cowkit_winapi) too, without DXGI: no HDR there yet
 
@@ -46,7 +46,7 @@ template <class F> F find(HMODULE m, const char* name)
     return m ? reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(m, name))) : nullptr;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 template <class T> void release(T*& p)
 {
     if (p)
@@ -99,7 +99,7 @@ DisplayHdr ask([[maybe_unused]] HMONITOR here)
         r.on = true;
         return r;
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
     static const HMODULE dll = LoadLibraryW(L"dxgi.dll");
     static const auto create = find<HRESULT(WINAPI*)(REFIID, void**)>(dll, "CreateDXGIFactory1");
     IDXGIFactory1* factory = nullptr;   // a new one each time: an old one does not see changes
@@ -388,7 +388,7 @@ bool WindowGraphics::prepare(const std::vector<Placed>& views, const std::string
         composer_.reset();
     }
     bare_ = false;
-    if (!any && !wanted) {
+    if (!any && !wanted && (views.empty() || !fxaaOn())) {   // [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): 
         if (composed_)
             composer_.reset();
         composed_ = false;

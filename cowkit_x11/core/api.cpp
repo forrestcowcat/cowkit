@@ -125,10 +125,28 @@ extern "C" void CowkitX11SetTestHook(CowkitX11TestHook hook, void* closure, int 
     testHookNext = std::chrono::steady_clock::now() + std::chrono::milliseconds(testHookInterval);
 }
 
+namespace cowx11 {
+bool remoteWork();   // core/remote.cpp (0.39.27)
+}
+
+// [patched] 0.39.27, requested by Forrest Cowcat: with COWKIT_X11_REMOTE the wait is cut into pieces of at most 50 ms (10 ms
+// while commands wait), and the folder is looked at between them.  Without the variable: as before.
+static void waitAndWork(int timeout_ms)
+{
+    if (!*CowkitX11RemoteFolder()) {
+        cowx11::be::wait(timeout_ms);
+        return;
+    }
+    const bool more = cowx11::remoteWork();
+    const int piece = more ? 10 : 50;
+    cowx11::be::wait(timeout_ms < 0 || timeout_ms > piece ? piece : timeout_ms);
+    cowx11::remoteWork();
+}
+
 extern "C" void CowkitX11WaitForEvents(int timeout_ms)
 {
     if (!testHook || testHookRunning) {
-        cowx11::be::wait(timeout_ms);
+        waitAndWork(timeout_ms);
         return;
     }
     // with a driver: wait no longer than until its next turn, then give it its turn
@@ -139,7 +157,7 @@ extern "C" void CowkitX11WaitForEvents(int timeout_ms)
     int t = timeout_ms;
     if (t < 0 || t > left)
         t = static_cast<int>(left);
-    cowx11::be::wait(t);
+    waitAndWork(t);
     if (std::chrono::steady_clock::now() >= testHookNext && cowx11::g.dpy) {
         testHookRunning = true;
         testHook(cowx11::g.dpy, testHookClosure);

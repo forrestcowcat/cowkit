@@ -15,11 +15,10 @@
  * and associated documentation files, to deal in the software without restriction, subject to
  * the conditions in LICENSE. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  */
-// Text: fontconfig finds the file, FreeType draws.  One font a run: a character the font has not got is its box
+// Text: fontconfig finds the file (fonts.cpp; Android: winx/mine/fonts_android.cpp), FreeType draws.  One font a run: a character the font has not got is its box
 // (Chinese and other fallbacks: NOT PORTED YET, put off by Forrest Cowcat).
 #include "platform.h"
 #include <cmath>
-#include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
@@ -72,32 +71,12 @@ void cell(FT_Face f, int &up, int &down) {
     down = win ? os2->usWinDescent : -f->descender;
 }
 bool openFile(const std::string &name, const LOGFONTW &f, FT_Face &out, bool &heavy, bool &slant) {
-    auto p = FcPatternCreate();
-    if (!name.empty())
-        FcPatternAddString(p, FC_FAMILY, reinterpret_cast<const FcChar8 *>(name.c_str()));
-    // Windows' dialog fonts and an empty name: the system's sans serif
-    FcPatternAddString(p, FC_FAMILY, reinterpret_cast<const FcChar8 *>("sans-serif"));
-    FcPatternAddInteger(p, FC_WEIGHT, f.lfWeight >= FW_BOLD ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
-    FcPatternAddInteger(p, FC_SLANT, f.lfItalic ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
-    FcPatternAddBool(p, FC_OUTLINE, FcTrue);
-    FcConfigSubstitute(nullptr, p, FcMatchPattern);
-    FcDefaultSubstitute(p);
-    FcResult why{};
-    auto m = FcFontMatch(nullptr, p, &why);
-    FcPatternDestroy(p);
-    if (!m)
+    FontFile w;
+    if (!findFont(name, f.lfWeight >= FW_BOLD, f.lfItalic, w) || FT_New_Face(lib, w.file.c_str(), w.index, &out))
         return false;
-    FcChar8 *file{};
-    int index = 0, weight = FC_WEIGHT_REGULAR, lean = FC_SLANT_ROMAN;
-    bool ok = FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch;
-    FcPatternGetInteger(m, FC_INDEX, 0, &index);
-    FcPatternGetInteger(m, FC_WEIGHT, 0, &weight);
-    FcPatternGetInteger(m, FC_SLANT, 0, &lean);
-    ok = ok && !FT_New_Face(lib, reinterpret_cast<const char *>(file), index, &out);
-    FcPatternDestroy(m);
-    heavy = f.lfWeight >= FW_BOLD && weight < FC_WEIGHT_DEMIBOLD;
-    slant = f.lfItalic && lean == FC_SLANT_ROMAN;
-    return ok;
+    heavy = f.lfWeight >= FW_BOLD && !w.bold;
+    slant = f.lfItalic && !w.italic;
+    return true;
 }
 Face *face(const LOGFONTW &f) {
     if (!lib && FT_Init_FreeType(&lib))
@@ -279,17 +258,9 @@ bool colourEmoji(const std::wstring &s, int size, std::vector<uint32_t> &out) {
     static bool looked{};
     if (!looked) {
         looked = true;
-        auto p = FcNameParse(reinterpret_cast<const FcChar8 *>("emoji:color=true"));
-        FcConfigSubstitute(nullptr, p, FcMatchPattern);
-        FcDefaultSubstitute(p);
-        FcResult why{};
-        FcChar8 *file{};
-        auto m = FcFontMatch(nullptr, p, &why);
-        if (m && FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch && FT_New_Face(lib, reinterpret_cast<const char *>(file), 0, &face))
+        const auto file = findEmoji();
+        if (!file.empty() && FT_New_Face(lib, file.c_str(), 0, &face))
             face = nullptr;
-        if (m)
-            FcPatternDestroy(m);
-        FcPatternDestroy(p);
         if (face && !FT_HAS_COLOR(face)) {
             FT_Done_Face(face);
             face = nullptr;
@@ -328,18 +299,8 @@ bool colourEmoji(const std::wstring &s, int size, std::vector<uint32_t> &out) {
 }
 std::vector<std::wstring> families() {
     std::vector<std::wstring> v;
-    auto p = FcPatternCreate();
-    auto o = FcObjectSetBuild(FC_FAMILY, nullptr);
-    if (auto s = FcFontList(nullptr, p, o)) {
-        for (int i = 0; i < s->nfont; ++i) {
-            FcChar8 *name{};
-            if (FcPatternGetString(s->fonts[i], FC_FAMILY, 0, &name) == FcResultMatch)
-                v.push_back(wideName(reinterpret_cast<const char *>(name)));
-        }
-        FcFontSetDestroy(s);
-    }
-    FcObjectSetDestroy(o);
-    FcPatternDestroy(p);
+    for (auto &name : fontNames())
+        v.push_back(wideName(name));
     for (auto &own : loaded)
         for (auto &f : own.second->families)
             v.push_back(wideName(f.first));

@@ -66,9 +66,11 @@
 #include <QPainterPath>
 #include <QPointer>
 #include <QSettings>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QTouchEvent>
 #include <QMouseEvent>
+#include <QTabletEvent>
 #include <QEventPoint>
 #include <QtMath>
 #include <cstdio>
@@ -91,6 +93,23 @@ const qreal dPinchPixels_qt = 24.0;   // (29.3.0.08) two fingers this much neare
 const int nTapMs_qt = 300;            // and is shorter than this
 const int nDragAfterTapMs_qt = 250;   // a touch this soon after a tap can start a drag
 const qreal dWheelPerPixel_qt = 3.0;  // 40 pixels of two fingers: one wheel step (120)
+// [patched] CowKit 0.39.21, requested by Forrest Cowcat ("要是剪辑 能两个手指 放大 缩小
+// 然后 能滑动 那就太秀了"): two fingers flicked: the wheel goes on when they are
+// lifted, slower and slower, as on any phone.  Touching the screen stops it.
+const int nFlingTickMs_qt = 16;
+const int nFlingSampleMs_qt = 100;       // the speed: the fingers' last this many ms
+const int nFlingLiftMs_qt = 60;          // resting longer than this before the lift: no flick
+const qreal dFlingTauMs_qt = 325.0;      // the speed falls to 37% in this time
+const qreal dFlingStart_qt = 0.25;       // (logical pixels a ms) slower than this: no flick
+const qreal dFlingMost_qt = 8.0;
+const qreal dFlingEnd_qt = 0.02;
+const char* szFlingKey_qt = "androidFlickScroll";   // "on" / "off"
+// [patched] CowKit 0.39.21, requested by Forrest Cowcat ("再加上手写笔支持"): a pen (S Pen, USI ...)
+const int nPalmMs_qt = 400;              // a hand that lands this soon after the pen was there: ignored
+const qreal dPenWobble_qt = 6.0;         // (screen pixels) the tip pressed and moved less than this: it has not moved
+const int nPenDoubleMs_qt = 400;         // a second tap this soon ...
+const qreal dPenDouble_qt = 24.0;        // ... and this near (screen pixels): at the first one's place, a double click
+const char* szPenButtonKey_qt = "androidPenButton";   // "right" / "middle"; the eraser end is the other one
 const int nLongPressMs_qt = 500;      // [patched] Qt port (29.3.0.20): Direct Touch: held this long, still: a right click
 // [patched] Qt port (29.3.0.24), requested by Forrest Cowcat: touchpad, a
 // firm press: the finger's pressure (or, if the screen reports none that
@@ -226,6 +245,44 @@ public:
    qreal dLightArea() const;     // 0: too few remembered yet
    void rememberLightTouch();    // at a touch's end
 
+   // CowKit 0.39.21: the flick (see nFlingTickMs_qt above)
+   struct FlingSampleQt { ulong ulWhen; QPointF delta; };
+   bool bFling_ = true;                  // Touch > Keep Scrolling After a Flick
+   bool bFlingStopped_ = false;          // this touch stopped a scroll: it is no tap
+   QList<FlingSampleQt> aFlingSamples_;
+   QPointF flingSpeed_;                  // logical pixels a ms
+   QPointF wheelRest_;                   // less than a pixel, kept for the next step
+   QPointer<QWindow> pFlingWindow_;
+   QTimer* pFlingTimer_ = nullptr;
+   QElapsedTimer flingClock_;
+   void flingSample( ulong ulNow, const QPointF& delta );
+   void flingBegin( ulong ulNow );
+   void flingTick();
+   bool bFlingStop();                    // true: one was going on
+
+   // CowKit 0.39.21: a pen is the mouse where its tip is, in both modes: the tip the left button, with the
+   // pen's button held the right one, the eraser end the middle one (or the other way: Touch > Pen Button).
+   // Hovering comes from Qt as a mouse's moves.  While the pen is there the hand on the glass does nothing.
+   Qt::MouseButton penButton_ = Qt::RightButton;
+   bool bPenDown_ = false;
+   bool bPenMoved_ = false;
+   Qt::MouseButton penPressed_ = Qt::NoButton;
+   qreal dPenPressure_ = 0;
+   QPointF posPenPress_;                 // logical, global
+   QPointF posPenLast_;                  // the last press's place, for a double click
+   QElapsedTimer penClock_;              // since the pen's last event
+   QElapsedTimer penPressClock_;         // since its last press
+   bool bPalm_ = false;                  // this touch is the hand's: ignored until it ends
+   // mouse() has Qt handle what waits in its queue first, and that can be the pen's next event (a quick double
+   // tap): it waits here until this one is done
+   struct PenEventQt { bool bDown; bool bEraser; int nButtons; QPointF pos; qreal dPressure; };
+   QList<PenEventQt> aPenEvents_;
+   bool bInPen_ = false;
+   void pen( const QTabletEvent* pPen );
+   void penEvent( const PenEventQt& event );
+   bool bPalmTouch( const QTouchEvent* pTouch );
+   void touchGiveUp();                   // the pen came down during a touch: that touch is over
+
    bool eventFilter( QObject* pObject, QEvent* pEvent ) override;
    void touch( QTouchEvent* pTouch );
    bool bSectorTouch( QTouchEvent* pTouch );   // (29.3.0.20) true: the sector's gesture took it
@@ -318,15 +375,77 @@ void AndroidInputQt :: wheel( const QPointF& delta )
    const QPointF posGlobal = posPointer_;
    const QPointF posLocal = posGlobal - QPointF( pWindow->mapToGlobal( QPoint( 0, 0 ) ) );
    // the content follows the fingers (as Android's own scrolling)
-   const QPoint pixelDelta = delta.toPoint();
-   const QPoint angleDelta = ( delta * dWheelPerPixel_qt ).toPoint();
-   if ( angleDelta.isNull() ) return;
+   // (0.39.21: what is less than a whole pixel is kept: slow fingers and the
+   // end of a flick move the content too)
+   wheelRest_ += delta;
+   const QPoint pixelDelta( int( wheelRest_.x() ), int( wheelRest_.y() ) );
+   if ( pixelDelta.isNull() ) return;
+   wheelRest_ -= QPointF( pixelDelta );
+   const QPoint angleDelta = ( QPointF( pixelDelta ) * dWheelPerPixel_qt ).toPoint();
    ++nInjecting_;
    // [patched] Qt port (29.3.0.09): screen pixels, as in mouse() above
    QWindowSystemInterface::handleWheelEvent( pWindow, QHighDpi::toNativeLocalPosition( posLocal, pWindow ),
       QHighDpi::toNativeGlobalPosition( posGlobal, pWindow ), pixelDelta, angleDelta );
    QWindowSystemInterface::flushWindowSystemEvents();
    --nInjecting_;
+}
+
+
+void AndroidInputQt :: flingSample( ulong ulNow, const QPointF& delta )
+{
+   aFlingSamples_.append( { ulNow, delta } );
+   while( aFlingSamples_.first().ulWhen + nFlingSampleMs_qt < ulNow ) aFlingSamples_.removeFirst();
+}
+
+
+void AndroidInputQt :: flingBegin( ulong ulNow )
+{
+   const QList<FlingSampleQt> aSamples = aFlingSamples_;
+   aFlingSamples_.clear();
+   if ( !bFling_ || aSamples.size() < 3 ) return;
+   if ( aSamples.last().ulWhen + nFlingLiftMs_qt < ulNow ) return;   // the fingers rested first
+   const ulong ulTime = aSamples.last().ulWhen - aSamples.first().ulWhen;
+   if ( ulTime == 0 ) return;
+   QPointF sum;
+   for( int n = 1; n < aSamples.size(); ++n ) sum += aSamples.at( n ).delta;   // (the first one's way was before its time)
+   QPointF speed = sum / qreal( ulTime );
+   // nearly straight up / down or left / right: exactly that
+   if ( qAbs( speed.x() ) * 2 < qAbs( speed.y() ) ) speed.setX( 0 );
+   else if ( qAbs( speed.y() ) * 2 < qAbs( speed.x() ) ) speed.setY( 0 );
+   const qreal dSpeed = qSqrt( speed.x() * speed.x() + speed.y() * speed.y() );
+   if ( dSpeed < dFlingStart_qt ) return;
+   if ( dSpeed > dFlingMost_qt ) speed *= dFlingMost_qt / dSpeed;
+   flingSpeed_ = speed;
+   pFlingWindow_ = windowAtPointer();
+   if ( !pFlingWindow_ ) return;
+   flingClock_.start();
+   pFlingTimer_->start( nFlingTickMs_qt );
+}
+
+
+void AndroidInputQt :: flingTick()
+{
+   // a menu or message opened under the pointer: not into that
+   if ( !pFlingWindow_ || windowAtPointer() != pFlingWindow_ ) {
+      bFlingStop();
+      return;
+   }
+   // by the clock, not by the ticks: a slow drawing makes larger steps, not a longer way
+   const qreal dMs = qreal( flingClock_.restart() );
+   const qreal dLeft = qExp( -dMs / dFlingTauMs_qt );
+   const QPointF delta = flingSpeed_ * dFlingTauMs_qt * ( 1.0 - dLeft );
+   flingSpeed_ *= dLeft;
+   if ( qAbs( flingSpeed_.x() ) < dFlingEnd_qt && qAbs( flingSpeed_.y() ) < dFlingEnd_qt ) bFlingStop();
+   wheel( delta );
+}
+
+
+bool AndroidInputQt :: bFlingStop()
+{
+   aFlingSamples_.clear();
+   if ( !pFlingTimer_ || !pFlingTimer_->isActive() ) return false;
+   pFlingTimer_->stop();
+   return true;
 }
 
 
@@ -690,7 +809,9 @@ void AndroidInputQt :: touch( QTouchEvent* pTouch )
          }
          movePointerBy( delta );
       } else if ( nDown == 2 ) {
+         if ( !bTwoFingerScroll_ ) wheelRest_ = QPointF();
          bTwoFingerScroll_ = true;   // (29.3.0.08) no pinch in this gesture
+         flingSample( ulNow, delta );   // (0.39.21)
          wheel( delta );
       }
       return;
@@ -711,6 +832,10 @@ void AndroidInputQt :: touch( QTouchEvent* pTouch )
       mouse( QEvent::MouseButtonRelease, Qt::LeftButton );
       return;
    }
+   if ( bTwoFingerScroll_ && nMaxFingers_ == 2 && pTouch->type() == QEvent::TouchEnd ) {   // (0.39.21) a flick?
+      flingBegin( ulNow );
+      return;
+   }
    if ( bPinching_ ) {   // (29.3.0.08) the zoom exactly as the fingers left it
       bPinching_ = false;
       AndroidInputAndroidZoom3dr::zoomPinchEnd();
@@ -725,7 +850,7 @@ void AndroidInputQt :: touch( QTouchEvent* pTouch )
       if ( bMaybeDrag_ ) click( Qt::LeftButton );   // the waiting tap's click
       return;
    }
-   const bool bTap = !bMoved_ && ulNow - ulStart_ < (ulong) nTapMs_qt;
+   const bool bTap = !bMoved_ && !bFlingStopped_ && ulNow - ulStart_ < (ulong) nTapMs_qt;
    if ( bMaybeDrag_ ) {
       // the touch after a tap: tapped again -> two clicks (double click);
       // moved without a drag, or held -> the first tap's click
@@ -745,6 +870,106 @@ void AndroidInputQt :: touch( QTouchEvent* pTouch )
 }
 
 
+void AndroidInputQt :: touchGiveUp()
+{
+   bFlingStop();
+   if ( bTapPending_ ) {
+      pTapTimer_->stop();
+      bTapPending_ = false;
+   }
+   if ( pLongPressTimer_ ) pLongPressTimer_->stop();
+   if ( bJoystick_ ) {
+      AndroidInputAndroidZoom3dr::joystickTouch( 2, QPointF() );
+      bJoystick_ = false;
+      bPalm_ = true;
+   }
+   if ( bPinching_ ) {
+      bPinching_ = false;
+      AndroidInputAndroidZoom3dr::zoomPinchEnd();
+   }
+   if ( bSector_ ) {
+      bSector_ = false;
+      nOtherId_ = -1;
+      AndroidInputAndroidMiddleButton3dr::setMiddleSectorHeld( false );
+      bPalm_ = true;
+   }
+   if ( bTouching_ || bDirectDown_ ) bPalm_ = true;
+   bTouching_ = bDragging_ = bMaybeDrag_ = bFirmDown_ = bDirectDown_ = bDirectPressed_ = false;
+   for( Qt::MouseButton button : { Qt::LeftButton, Qt::MiddleButton, Qt::RightButton } )
+      if ( buttonsHeld_ & button ) mouse( QEvent::MouseButtonRelease, button );
+}
+
+
+bool AndroidInputQt :: bPalmTouch( const QTouchEvent* pTouch )
+{
+   const QEvent::Type type = pTouch->type();
+   if ( type == QEvent::TouchBegin )
+      bPalm_ = bPenDown_ || ( penClock_.isValid() && penClock_.elapsed() < nPalmMs_qt );
+   const bool bPalm = bPalm_;
+   if ( type == QEvent::TouchEnd || type == QEvent::TouchCancel ) bPalm_ = false;
+   return bPalm;
+}
+
+
+void AndroidInputQt :: pen( const QTabletEvent* pPen )
+{
+   aPenEvents_.append( { pPen->type() != QEvent::TabletRelease && pPen->buttons() != Qt::NoButton,
+                         pPen->pointerType() == QPointingDevice::PointerType::Eraser, int( pPen->buttons() ),
+                         pPen->globalPosition(), pPen->pressure() } );
+   if ( bInPen_ ) return;
+   bInPen_ = true;
+   while( !aPenEvents_.isEmpty() ) penEvent( aPenEvents_.takeFirst() );
+   bInPen_ = false;
+}
+
+
+void AndroidInputQt :: penEvent( const PenEventQt& event )
+{
+   penClock_.start();
+   const qreal dRatio = AndroidInputAndroidZoom3dr::dPixelRatio();
+   const auto bNear = [dRatio]( const QPointF& a, const QPointF& b, qreal dScreenPixels ) {
+      return qAbs( a.x() - b.x() ) * dRatio <= dScreenPixels && qAbs( a.y() - b.y() ) * dRatio <= dScreenPixels;
+   };
+   const QPointF pos = event.pos;
+   const bool bDown = event.bDown;
+   dPenPressure_ = bDown ? event.dPressure : 0;
+
+   if ( bDown && !bPenDown_ ) {
+      touchGiveUp();
+      bPenDown_ = true;
+      bPenMoved_ = false;
+      if ( pPointer_ && pPointer_->isVisible() ) pPointer_->hide();   // the tip is the pointer
+      // Android's numbers, which Qt hands on as they are: the pen's button is 2 (as a mouse's right one) or, since
+      // Android 6, 0x20; a second one 4 or 0x40
+      const int nButtons = event.nButtons;
+      const Qt::MouseButton other = penButton_ == Qt::RightButton ? Qt::MiddleButton : Qt::RightButton;
+      penPressed_ = event.bEraser ? other
+                  : ( nButtons & ( 0x02 | 0x20 ) ) ? penButton_
+                  : ( nButtons & ( 0x04 | 0x40 ) ) ? other
+                  : Qt::LeftButton;
+      const bool bAgain = penPressClock_.isValid() && penPressClock_.elapsed() < nPenDoubleMs_qt &&
+                          bNear( pos, posPenLast_, dPenDouble_qt );
+      posPenPress_ = pos;
+      posPointer_ = bAgain ? posPenLast_ : pos;
+      posPenLast_ = posPointer_;
+      penPressClock_.start();
+      mouse( QEvent::MouseMove, Qt::NoButton );
+      mouse( QEvent::MouseButtonPress, penPressed_ );
+      return;
+   }
+   if ( bPenDown_ && ( bPenMoved_ || !bNear( pos, posPenPress_, dPenWobble_qt ) ) && pos != posPointer_ ) {
+      bPenMoved_ = true;
+      posPointer_ = pos;
+      mouse( QEvent::MouseMove, Qt::NoButton );
+   }
+   if ( !bDown && bPenDown_ ) {
+      bPenDown_ = false;
+      mouse( QEvent::MouseButtonRelease, penPressed_ );
+      penPressed_ = Qt::NoButton;
+   }
+}
+
+
 bool AndroidInputQt :: eventFilter( QObject* pObject, QEvent* pEvent )
 {
    const QEvent::Type type = pEvent->type();
@@ -760,6 +985,11 @@ bool AndroidInputQt :: eventFilter( QObject* pObject, QEvent* pEvent )
       // Touch here too (was left to Qt); the middle button's sector first,
       // in both modes
       QTouchEvent* pTouch = static_cast<QTouchEvent*>( pEvent );
+      if ( bPalmTouch( pTouch ) ) {   // (0.39.21) the hand that holds the pen
+         pEvent->accept();
+         return true;
+      }
+      if ( type == QEvent::TouchBegin ) bFlingStopped_ = bFlingStop();   // (0.39.21)
       if ( !bJoystick_ && !bTouching_ && !bDirectDown_ && bSectorTouch( pTouch ) ) {
          pEvent->accept();
          return true;
@@ -769,6 +999,14 @@ bool AndroidInputQt :: eventFilter( QObject* pObject, QEvent* pEvent )
       pEvent->accept();
       return true;
    }
+
+   case QEvent::TabletPress:
+   case QEvent::TabletMove:
+   case QEvent::TabletRelease:
+      if ( !pObject->isWindowType() ) return false;
+      pen( static_cast<QTabletEvent*>( pEvent ) );
+      pEvent->accept();   // (Qt makes no mouse events of its own of it)
+      return true;
 
    case QEvent::MouseMove:
       // a real mouse: the drawn pointer goes, the mouse's place is the
@@ -780,6 +1018,12 @@ bool AndroidInputQt :: eventFilter( QObject* pObject, QEvent* pEvent )
             if ( pPointer_ && pPointer_->isVisible() ) pPointer_->hide();
          }
       }
+      return false;
+
+   case QEvent::Wheel:
+   case QEvent::MouseButtonPress:
+      // (0.39.21) a real mouse's wheel or button: the flick's scrolling is over
+      if ( nInjecting_ == 0 && pObject->isWindowType() && pEvent->spontaneous() ) bFlingStop();
       return false;
 
    case QEvent::MouseButtonRelease:
@@ -844,6 +1088,7 @@ void setAndroidTouchpadMode_qt( bool bTouchpad )
    if ( !s_pInput_qt ) return;
    s_pInput_qt->bTouchpad_ = bTouchpad;
    s_pInput_qt->bTouching_ = false;
+   s_pInput_qt->bFlingStop();   // (0.39.21)
    s_pInput_qt->bDirectDown_ = false;   // [patched] Qt port (29.3.0.20)
    if ( s_pInput_qt->pLongPressTimer_ ) s_pInput_qt->pLongPressTimer_->stop();
    if ( s_pInput_qt->bTapPending_ ) {   // the waiting tap's click before the switch
@@ -890,6 +1135,12 @@ void androidHapticClick_qt()
 }
 
 
+qreal dAndroidPenPressure_qt()
+{
+   return s_pInput_qt ? s_pInput_qt->dPenPressure_ : 0;
+}
+
+
 QWidget* pAndroidPointerWidget_qt()
 {
    return s_pInput_qt ? s_pInput_qt->pPointer_ : nullptr;
@@ -924,6 +1175,14 @@ void androidInputStart_qt( QMenuBar* pMenuBar )
       pI->bTapPending_ = false;
       pI->click( Qt::LeftButton );
    } );
+
+   pI->penButton_ = settings.value( szPenButtonKey_qt, QStringLiteral( "right" ) ).toString() == QLatin1String( "middle" )
+                    ? Qt::MiddleButton : Qt::RightButton;   // (0.39.21)
+   // CowKit 0.39.21: the flick
+   pI->bFling_ = settings.value( szFlingKey_qt, QStringLiteral( "on" ) ).toString() != QLatin1String( "off" );
+   pI->pFlingTimer_ = new QTimer( pI );
+   pI->pFlingTimer_->setTimerType( Qt::PreciseTimer );
+   QObject::connect( pI->pFlingTimer_, &QTimer::timeout, pI, [pI]() { pI->flingTick(); } );
 
    // [patched] Qt port (29.3.0.20): Direct Touch's long press: a right
    // click where the finger is, and a click of the motor
@@ -976,6 +1235,24 @@ void androidInputStart_qt( QMenuBar* pMenuBar )
          UiSettings::settings().setValue( szPointerSpeedKey_qt, soKey );
       } );
    }
+   // CowKit 0.39.21: the pen's button
+   QMenu* pPen = pTouch->addMenu( QStringLiteral( "Pen Button" ) );
+   QActionGroup* pPenButtons = new QActionGroup( pPen );
+   struct PenButtonQt { const char* szKey; const char* szName; Qt::MouseButton button; };
+   const PenButtonQt aPenButtons[] = { { "right", "Right Button (Eraser: Middle)", Qt::RightButton },
+                                       { "middle", "Middle Button (Eraser: Right)", Qt::MiddleButton } };
+   for( const PenButtonQt& penButton : aPenButtons ) {
+      QAction* pAction = pPen->addAction( QString::fromLatin1( penButton.szName ) );
+      pAction->setCheckable( true );
+      pAction->setActionGroup( pPenButtons );
+      pAction->setChecked( pI->penButton_ == penButton.button );
+      const QString soKey = QString::fromLatin1( penButton.szKey );
+      const Qt::MouseButton button = penButton.button;
+      QObject::connect( pAction, &QAction::triggered, pPen, [pI, soKey, button]() {
+         pI->penButton_ = button;
+         UiSettings::settings().setValue( szPenButtonKey_qt, soKey );
+      } );
+   }
    // [patched] Qt port (29.3.0.24), requested by Forrest Cowcat: the firm
    // press, and its numbers on the console (to tune it)
    pTouch->addSeparator();
@@ -985,6 +1262,14 @@ void androidInputStart_qt( QMenuBar* pMenuBar )
    QObject::connect( pFirm, &QAction::toggled, pTouch, [pI]( bool b ) {
       pI->bFirmPress_ = b;
       UiSettings::settings().setValue( szFirmPressKey_qt, b ? "on" : "off" );
+   } );
+   QAction* pFlick = pTouch->addAction( QStringLiteral( "Keep Scrolling After a Flick (2 Fingers)" ) );   // (0.39.21)
+   pFlick->setCheckable( true );
+   pFlick->setChecked( pI->bFling_ );
+   QObject::connect( pFlick, &QAction::toggled, pTouch, [pI]( bool b ) {
+      pI->bFling_ = b;
+      if ( !b ) pI->bFlingStop();
+      UiSettings::settings().setValue( szFlingKey_qt, b ? "on" : "off" );
    } );
    QAction* pLog = pTouch->addAction( QStringLiteral( "Log Touch Pressure (Console)" ) );
    pLog->setCheckable( true );
@@ -996,7 +1281,7 @@ void androidInputStart_qt( QMenuBar* pMenuBar )
    pTouch->addSeparator();
    QAction* pHelp = pTouch->addAction( QStringLiteral(
       "Touchpad: 1 finger moves, tap = click, tap + touch again and move = drag, "
-      "2-finger tap = right click, 3-finger tap = middle click, 2 fingers = wheel, "
+      "2-finger tap = right click, 3-finger tap = middle click, 2 fingers = wheel (flick: goes on), "
       "press firmly = left button down (move: drag)" ) );
    pHelp->setEnabled( false );
    // [patched] Qt port (29.3.0.20)
@@ -1006,6 +1291,10 @@ void androidInputStart_qt( QMenuBar* pMenuBar )
    QAction* pHelpMiddle = pTouch->addAction( QStringLiteral(
       "Both: hold the bottom-left corner (M) + another finger = middle button" ) );
    pHelpMiddle->setEnabled( false );
+
+   QAction* pHelpPen = pTouch->addAction( QStringLiteral(
+      "Pen: tip = left button, with the pen's button held = right button; hover = the mouse moves; the hand is ignored" ) );   // (0.39.21)
+   pHelpPen->setEnabled( false );
 
    // Keyboard: Android's keyboard by hand
    QMenu* pKeyboard = pMenuBar->addMenu( QStringLiteral( "Keyboard" ) );

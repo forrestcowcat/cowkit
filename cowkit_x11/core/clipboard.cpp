@@ -187,8 +187,7 @@ void clipboardInit()
     }
     // text already on the system clipboard (copied before this program started): ours to give
     for (int i = 0; i < nBridges; ++i) {
-        std::string text;
-        if (be::clipboardText(bridges[i].which, text))
+        if (be::clipboardHasText(bridges[i].which))
             setSelectionOwner(bridges[i].selection, bridgeWin, now());
     }
 }
@@ -217,8 +216,7 @@ void systemClipboardChanged(int which)
             Bridge& b = bridges[i];
             b.wanted = false;
             b.asking = b.answered = b.incr = b.pieceReady = false;
-            std::string text;
-            if (be::clipboardText(which, text))
+            if (be::clipboardHasText(which))   // [patched] 0.39.20, requested by Forrest Cowcat: not read here; another program may have it open
                 setSelectionOwner(b.selection, bridgeWin, now());
         }
 }

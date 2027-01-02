@@ -1,5 +1,152 @@
 # CowKit 测试清单和记录
 
+## 0.39.34 · Win32 开窗 + QRhi 送屏
+
+Cygwin 交叉编（Qt 5.15.2，`-DCONSED_CYGWIN_WIN32_QRHI=ON`），Wine 9 里跑，`COWKIT_X11_PRESENT=qt`：
+- 那行字："windows presented by QRhi: Direct3D 11 on <显卡> (COWKIT_X11_PRESENT=qt; Win32 windows; drawing: GDI)"。
+- xpresenttest（屏幕上真是 X 的画面）、xremotetest、x3btest、xfilltest（672）、xdifftest（29 / 29 跟真 X server 一样）、xgraphicstest、xcliptest、xmmenutest：过。
+- 丢设备（`COWKIT_X11_RHI_TEST_LOSE=1`）：QRhi 自己重建，继续用 QRhi，测试过。第一版这里落回了 GDI（重建那一帧返回失败），改成那一帧再送一遍。
+- 送屏失败（`_TEST_FAIL=1`）：改由 GDI，那行字写 "QRhi stopped: a present failed"，测试过。
+- `COWKIT_X11_RHI=off`：GDI，末尾写明 QRhi 为什么没用上。`COWKIT_X11_RHI=d3d12`（Qt 5 没有）：Win32RHI 的 Direct3D 12 接手。
+- Consed：consed_remote 10 / 10（带和不带 `COWKIT_X11_PRESENT=qt` 各一遍）。
+- 同一个 exe 不带那个环境变量：Win32RHI 的 Direct3D 11，跟 MineW 一样，xpresenttest 过。
+- 没动的构建回归：Linux Motif 接 MINE（Qt 6、Qt 5）各 26 / 26；Cygwin 的 MineQ、MineW、Qt 开窗 + GDI 画，跟 0.39.33 同一套，都过。
+- 没测：真 Windows、真 Cygwin、MSVC；这种接法下的 HDR、显卡自己画、100% 以外的缩放、两块屏、Qt 6、Direct3D 11 以外的 API。
+
+## 0.39.33 · Qt 的应用对象只留一处
+
+- 走 MINE 的各种构建都经过新的那一处（`qt/app_qt.cpp` → `ensure_app_qt.h`）：Linux 上 Motif 接 MINE，Qt 6、Qt 5 各 ctest 26 / 26；
+  Cygwin（交叉编，Wine 里）MineQ 十个测试加 Win32RHI 四种、遥控 10 / 10 两遍；MineW 五个测试加遥控；Qt 开窗 + GDI 画四个测试加遥控。都过。
+- 单拿出来试（Linux，Qt 6，临时写的小程序，没进包）：新建（名字对、"最后一个窗口关了不退出"、用户设的 `QT_QPA_PLATFORM` 没被动）；
+  再问一次给的是同一个、`made` 为假；程序只有 QCoreApplication 时返回空；有 DISPLAY、没设平台时走 xcb。都对。
+- 另两个用它的文件（`cowkit_motif/Xlib/XPresenter_qt.cpp` 带不带 QRHI 两种、`cowkit_originals/rhi/QrhiPresenter_qt.cpp`）不在 Consed 的任何构建里：
+  Linux 上让编译器读过（`-fsyntax-only -Wall -Wextra`），0 错 0 警告。第一遍读出一个错：新加的 `#include` 放进了 `#ifdef COWKIT_MOTIF_PRESENT_QRHI` 里面，挪出来了。
+- 没测：这两个文件的 Windows 那几行（保持 DPI 设置）；XEphem 没有拿 0.39.33 重编；MSVC、真 Windows。
+
+## 0.39.32 · Win32RHI 选 API 只留一处
+
+测法：xephem-win32 仓库（公开的那份，绑的是猫包 0.39.03）本地 clone 一份，把它的 `third_party/cowkit_0.39.03` 指到这版
+猫包，MinGW 交叉编（`-DXEPHEM_GUI=WIN32 -DXEPHEM_DRAW=WIN32RHI -DCOWKIT_MOTIF_CORE_TESTS=ON`），Wine 9 里跑。仓库本身没动。
+- XEphem 整个编过：359 步，0 错，0 警告。就是说 0.39.03 到 0.39.32，XEphem 用到的猫包接口没有断。
+- `xpresenter_win32rhi_test`：自动 → Direct3D 11；` D3D9 `（带空格、大写）→ Direct3D 9；`d3d12` → Direct3D 12；
+  拒掉 d3d11 → Direct3D 12；拒掉 d3d11,d3d12,opengl → Direct3D 9；`off` → GDI，原因 "COWKIT_X11_RHI=off"；
+  `nosuch` → GDI，原因 "no such API"；`opengl`（Wine 里只有软件 OpenGL）→ GDI，原因写明。八种都 PASS。
+- `xephem.exe` 在 Wine 里起得来（25 秒后还在）；`xcanvas_selftest` PASS。
+- 没测：真 Windows、MSVC；XEphem 自己的 20 个 ctest 没整套跑（Wine 里缺它的数据目录）；HDR、显卡丢失后重来那条路。
+- 其余（MINE、YOURS 各套）见 Consed 29.4.0.146 的整套测。
+
+## 0.39.31 · 还债
+
+- PNG：`cowkit_winapi/tests/png_test` 加了 0.39.31 的几项（32 位入口跟 24 位入口出同一个文件；三种滤波都走到的图；1×1），过。
+  另外 5 张图（Consed 主窗口、噪点、渐变、1×1、一条灰）：猫包自己的 `pngRead` 读回来、Python 的 PIL 读回来，都逐像素一样。
+- 其余见 Consed 29.4.0.145 的 README（遥控测试存的 PNG 现在走这个写法）。
+- 没测到：`windowGone()`（原生窗口被 Qt 销毁重建）那条路，这边没有能触发它的测试。
+
+## 0.39.30 · Qt 开窗 + GDI 画
+
+都在 Wine 9 里（Cygwin 的 Qt 5.15.2，窗口是 Windows 自己的，`-DCOWKIT_X11_DRAW=GDI`）；真 Windows、MSVC、Qt 6、GDI_QPAINTER 配 Qt 窗口没测。
+- `xdifftest` 29/29（GDI 画的跟真 X server 一样）、`xfilltest` 672、`xfonttest` 14/14。
+- `xpresenttest`：QRhi（D3D11）、`COWKIT_X11_RHI=off`（QPainter 送）、`COWKIT_X11_RHI=d3d9`（Win32RHI 送："Qt windows, presented by Win32RHI; drawing: GDI"）：都 PASS。
+- `x3btest`、`xgraphicstest`、`xgpudrawtest`、`xremotetest`、`xmmenutest`、`xcliptest`、`xexittest`、`xtwaittest`：PASS。
+- Consed（这样编的）：见 Consed 29.4.0.144 的 README。
+- 搬应用对象没弄坏别的：见同一处。
+
+## 0.39.29 · 三块；Qt 开窗 + Win32RHI 送上屏
+
+都在 Wine 9 里（Cygwin 的 Qt 5.15.2，窗口是 Windows 自己的）；真 Windows、MSVC、Qt 6 没测。
+- `xpresenttest`（屏幕上的像素跟 X 的图逐块比）：`COWKIT_X11_PRESENT=win32rhi` 配 自动（D3D11）、d3d11、d3d9、d3d12：都 PASS；
+  不设 PRESENT 只设 `COWKIT_X11_RHI=d3d9`：自动走 Win32RHI，PASS；`COWKIT_X11_RHI_TEST_REFUSE=d3d11,d3d12`：落到 D3D9，PASS；
+  `COWKIT_X11_RHI_TEST_FAIL=1`：第二次送屏算失败 → "QPainter (Win32RHI stopped: a present failed; Qt windows)"，像素仍然对，PASS；
+  opengl：Wine 这里没有 → Qt 送（QPainter），照样 PASS。什么都不设：还是 "QRhi: Direct3D 11"，跟以前一样。
+- `x3btest`、`xmmenutest`、`xremotetest`（d3d9）带 `COWKIT_X11_PRESENT=win32rhi`：PASS。
+- Consed（Cygwin MineQ）带 `COWKIT_X11_PRESENT=win32rhi`，d3d9 和 d3d12：`consed_remote` 10/10；d3d9 肉眼看主窗口正常。
+- 搬家没弄坏 MineW（Cygwin，Win32 窗口）：`xpresenttest` 自动、d3d9、off、REFUSE=d3d11、bogus、TEST_LOSE、TEST_FAIL：都 PASS，说的字跟 0.39.28 一样；`consed_remote` 10/10。
+
+## 0.39.28 · log.txt
+
+- `xremotetest` 18 项（新的一项：log.txt 有开始那行、每条命令、`# ok` / `# error: …`）：Linux Qt 6、Qt 5 过；其余见 Consed 29.4.0.142 的整套测。
+- 手查：Consed 上跑一遍 demo，把 log.txt 复制成 command.txt，同样的 8 条命令又做了一遍，都 ok。
+- 没查：MSVC。
+
+## 0.39.27 · 从外面用 MINE 的程序（PNG、窗口树、控件树、遥控）
+
+- [x] PNG 写出来的文件用 Python 的 zlib 和 PIL 解开，跟原图逐像素比：7 种大小和内容（1x1 到 1920x1080，纯色、花纹、随机）全一样
+- [x] `xremotetest`（17 项：三个函数、文件夹的一来一回、错的命令报错、点击落在窗口里的位置、打字带 Shift、Return、Ctrl+a）：
+      Linux 的 Qt 6 和 Qt 5（真屏幕、offscreen）；Wine 里 MinGW 编的 Win32 后端、Cygwin 的 Win32 后端、Cygwin 的 Qt 5.15.2
+- [x] Consed 29.4.0.141 的 `consed_remote`（Python 从外面操作 consed，10 项）：上面五种都过
+- [x] 没弄坏别的：Linux 两套各 26 个测试全过；Wine 里 MinGW 的 39 个过 27 个（那 12 个是 OpenGL / Vulkan / GLES，Wine 里没有显卡，0.39.24 也一样）；Cygwin 两套的老测试都过
+- [ ] MSVC 没编过（新文件 `core/png.cpp`、`core/remote.cpp`、`xm/widgets_xm.cpp`、`tests/xremotetest.c`）
+- [ ] 真 Windows、安卓没跑过
+
+## 0.39.26 · Cygwin 上的 MineQ（QT 后端，Qt 5.15.2 的 windows 插件）
+
+用 clang 22 加 Cygwin 官方包在 Linux 上交叉编（Qt 是菲猫包 0.3.9 脚本打完补丁的那棵树，从零编的），在 Wine 9 里跑，窗口是 Windows 的（Qt 的 windows 平台）：
+
+- [x] 编译：0 个错误；猫包自己的文件 0 条警告
+- [x] `x3btest`、`xfilltest`（672）、`xpresenttest`、`xexittest`、`xephemtest`、`xgraphicstest`、`xgpudrawtest`：过
+- [x] `xdifftest` 29 张图、`xfonttest` 14 种字体：跟真 X server 一样
+- [x] `xthello`、`xtwaittest`（XtAppAddInput 的 socket）、`xmmenutest`、`xcliptest`：过
+- [x] 出图：默认 QRhi 的 Direct3D 11；`COWKIT_X11_RHI=off` 走 QPainter；设备丢失、建不起来、被拒绝（`COWKIT_X11_RHI_TEST_*`）都退得回来
+- [x] 没弄坏别的：Linux 的 QT 后端配 Qt 6.12 和 Qt 5.15 各 24 个测试（2 个跳过，要显卡）；Cygwin 的 WIN32 后端（MineW）重编，`x3btest`、`xpresenttest`、`xgraphicstest`、`xtwaittest` 过
+- [ ] 真 Windows 上，用 Cygwin 自己的 g++ 编（Consed 的 README_29.4.0.140.txt 有命令）
+- [ ] 没重编：Windows 的 MSVC、MinGW，安卓（改的 `#ifdef` 在那里的值没变）
+
+## 0.39.23 · MINE 用 Cygwin 编
+
+用 clang 22 加 Cygwin 官方包（cygwin-devel 3.6.12、gcc 14.4.0 的 libstdc++、w32api 14.0.0）在 Linux 上交叉编，在 Wine 里跑：
+
+- [x] 304 步，0 个错（2026-12-31）
+- [x] `x3btest`、`xfilltest`（672 项）、`xgraphicstest`（Direct3D 11，GDI）、`xpresenttest`、`xephemtest`、`xgpudrawtest`、`xexittest`、`xscreenstest`（100 项）都过
+- [x] `xdifftest`：29 张图跟真 X server 的一样；`xfonttest`：14 种字体一样
+- [x] Motif：`xthello`、`xtwaittest`、`xmmenutest`、`xcliptest` 都过
+- [ ] 真 Windows 上，用 Cygwin 自己的 g++ 编（Consed 的 README_29.4.0.135.txt 有命令）
+
+## 0.39.22 · MINE 的 FXAA
+
+- [x] `gfxhudtest`，新加 10 项：运行中打开就生效；斜线抹平了；字和竖线不动；改一小块和整张重算一模一样；只动斜线旁边的像素；方框盖住的那段不再算；写在线上的字不动；关掉就回到原样（Linux，2026-12-31）
+- [x] Consed 29.4.0.134 的 Motif 界面（Linux，QPainter）：痕迹图、箭头抹平，字和标尺一个像素没变（两张截图逐像素比，2026-12-31）
+- [x] Consed 29.4.0.134 的 Win32 界面（MINE，Wine）：窗口挪过去、变大、挪回来，位置一个像素不差（2026-12-31）
+- [x] YOURS：`xcb` 24 个、`mine` 21 个都过；Consed 的九套全编过，自己的代码 0 警告；Motif 界面 Qt 6、Qt 5 各 19 个过、2 个要显卡的跳过（Linux，2026-12-31）
+- [ ] 真 Windows：Consed 的 Motif 界面，Options > Graphics Settings > Anti-aliasing > FXAA，看痕迹图和 Assembly View 的斜线
+- [ ] 真 Windows：Motif 界面，拖大拖小窗口几次，位置不自己跑
+- [ ] 再测：MSAA 4x、8x 照旧；Off 和以前逐像素一样
+
+## 0.39.21 · 安卓上的 YOURS 接 MINE；两指甩动；手写笔
+
+Linux，手机那几个部分的测试（不要安卓）：
+
+    cd ~/cowkit_0.39.21
+    cmake -S . -B build_android_parts -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOWKIT_JUCE=OFF -DCOWKIT_ORIGINALS=ON -DCOWKIT_ORIGINALS_ANDROID=ON -DCOWKIT_BUILD_TESTS=ON -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.0/gcc_64 2>&1 | tee cfg_android_parts.log
+    cmake --build build_android_parts --target cowkit_android_parts_tests 2>&1 | tee build_android_parts.log
+    ctest --test-dir build_android_parts -R android_parts --output-on-failure 2>&1 | tee ctest_android_parts.log
+
+- [x] `cowkit_android_parts_tests`，新加 `flickScroll`：甩完接着滚、会停、碰一下就停而且不点击、停住再抬手不滚、慢慢滑不滚（Linux，2026-12-31，连跑三遍）
+- [x] 同一个测试，新加 `penIsTheMouse`：笔尖、抖动、拖动、笔键的三种编号、橡皮、双击、手掌、笔打断手指（Linux，2026-12-31，连跑三遍）
+- [x] 安卓 11 模拟器（x86_64），Consed 29.4.0.131：手指拖指针、点击；笔点一下、连点两下（从触摸屏驱动送的真笔事件）；两指甩动接着滑（2026-12-31）。那里画图用 QPainter
+- [x] YOURS：`xcb` 24 个、`mine` 21 个都过；0 警告（Linux，2026-12-31）
+- [x] Consed 29.4.0.131：Win32 界面（Linux 两种、MinGW 两种）、Motif 界面、安卓 arm64 都重编过，自己的代码 0 警告（gcc 对 tearContigs 的一条误报除外）；Motif 的测试 16 个过，2 个要显卡的跳过
+- [ ] 真手机：两指甩动；两指捏合；菜单和画出来的指针看得见
+- [ ] 真手机：Vulkan
+- [ ] 真笔（Galaxy S Ultra、Tab S 的 S Pen）：点、拖、双击、笔键、悬停、手掌放在屏幕上
+- [ ] 再测：XEphem 的 APK（同一个手机桌面）两指滚动、两指点一下 = 右键
+
+## 0.39.20 · 每块屏幕自己的比例；MINE 的修补
+
+x64 Native Tools Command Prompt（不要 Qt）：
+
+    cd /d G:\dev\cowkit_0.39.20
+    cmake -S . -B build_x11_win32 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOWKIT_WIN32=OFF -DCOWKIT_JUCE=OFF -DCOWKIT_ORIGINALS=OFF -DCOWKIT_MOTIF=OFF -DCOWKIT_QT=OFF -DCOWKIT_WINAPI=OFF -DCOWKIT_BUILD_TESTS=OFF -DCOWKIT_X11=ON -DCOWKIT_X11_TESTS=ON -DCOWKIT_X11_BACKEND=WIN32 -DCOWKIT_X11_WIN32_DRAW=GDI -DCOWKIT_X11_LIBX11_DIR=<Consed>/third_party/x11 -DCOWKIT_X11_DATA_DIR=<Consed> > cfg_x11_win32.log 2>&1
+    cmake --build build_x11_win32 > build_x11_win32.log 2>&1
+    ctest --test-dir build_x11_win32 --output-on-failure > ctest_x11_win32.log 2>&1
+
+- [x] `xscreenstest`，Direct3D 11 和 GDI，100 处都对（Wine，2026-12-30）
+- [x] 整组 38 个，Wine：过 26 个；另外 12 个要真的 OpenGL、Vulkan、OpenGL ES，这台机器没有，0.39.19 上同样不过
+- [x] Motif 接 MINE 接静态 Qt 5.15.2（QPainter，MSVC v142），真 Windows，用 Consed 29.4.0.128 加补丁：0 错误，0 警告，25 个过，2 个跳过
+- [ ] 真的两块比例不同的屏幕：Motif 程序（t3a）拖过去、拖回来；在两块屏幕上各开一次菜单；窗口跨在中间时点一点
+- [ ] 点穿：两个窗口叠着，点上面那个
+- [ ] 别的程序复制，再贴进来；退出以后贴到记事本
+- [ ] 再测：100% 单屏一切照旧
+
 ## 0.39.19 · MINE 用 Qt 5.15
 
     cd ~/cowkit_0.39.19

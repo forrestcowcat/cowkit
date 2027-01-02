@@ -30,6 +30,7 @@
 #pragma warning(disable : 4702)
 #endif
 #include "rhipresent_qt.h"
+#include "win32present_qt.h"   // [patched] 0.39.29, requested by Forrest Cowcat: when Win32RHI presents the Qt windows, QRhi stays off
 #include "enlarge_qt.h"   // [patched] 0.39.14, requested by Forrest Cowcat
 
 #include <QByteArray>
@@ -51,11 +52,12 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #endif
-#ifdef Q_OS_WIN
-#include "d3d11name_qt5.h"
-#endif
 #endif
 #include "qrhi_qt.h"   // [patched] 0.39.19: Qt 6's or Qt 5.15's
+#include "hwnd_qt.h"   // [patched] 0.39.26
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && defined(COWKIT_X11_QRHI_D3D11)
+#include "d3d11name_qt5.h"
+#endif
 #include "rhidraw_qt.h"   // 0.37.35.17
 #ifdef COWKIT_X11_QRHI_VULKAN
 #include <QVersionNumber>
@@ -92,6 +94,7 @@ std::string info = "QPainter";
 // QSettings(organization, application), key "rhiBackend" -- the Consed Qt 6 line's own key and
 // values ("", off, d3d11, d3d12, vulkan, opengl, metal).  COWKIT_X11_SETTINGS_INI=<file> puts it in
 // that ini file instead (tests, so they never touch the user's own setting).
+#ifndef COWKIT_X11_WIN32_WINDOWS_QRHI   // [patched] 0.39.34: with Win32 windows the settings are win32/backend_win32.cpp's
 QString settingsOrganization, settingsApplication;
 std::string preferred;   // [patched] 0.37.35.08
 
@@ -104,7 +107,10 @@ QSettings* openSettings()
         return nullptr;
     return new QSettings(settingsOrganization, settingsApplication);
 }
+#endif
 }
+
+#ifndef COWKIT_X11_WIN32_WINDOWS_QRHI
 
 void setSettings(const char* organization, const char* application)
 {
@@ -120,6 +126,16 @@ void preferPresenter(const char* key)
         preferred.clear();
 }
 
+#endif
+
+// [patched] 0.39.31, requested by Forrest Cowcat ("有现成方案的 不做"): an environment variable, trimmed, lower case.  This file and
+// qt/win32present_qt.cpp each had the line
+std::string envLower(const char* name)
+{
+    return QString::fromLocal8Bit(qgetenv(name)).trimmed().toLower().toStdString();
+}
+
+#ifndef COWKIT_X11_WIN32_WINDOWS_QRHI
 std::string savedPresenter()
 {
     if (!preferred.empty())
@@ -151,8 +167,9 @@ const char* presenterKeys()
     // the APIs this build can use (as the Consed Qt 6 line's Graphics API menu lists them)
     static const std::string keys = [] {
         std::string k;
-#if defined(Q_OS_WIN)
-        k += "d3d11 d3d12 ";
+#if defined(COWKIT_X11_QRHI_D3D11)   // [patched] 0.39.26, requested by Forrest Cowcat: a Cygwin program too, when its Qt has Windows' own windows
+        if (qtWindowsAreHwnds())
+            k += "d3d11 d3d12 ";
 #elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
         k += "metal ";
 #endif
@@ -169,11 +186,14 @@ const char* presenterKeys()
     return keys.c_str();
 #endif
 }
+#endif   // COWKIT_X11_WIN32_WINDOWS_QRHI
 
 #ifndef COWKIT_X11_RHI
 
 bool rhiPresenting()
 {
+    if (win32Took())   // [patched] 0.39.29
+        return false;
     if (!decided) {
         decided = true;
         info = "QPainter (built without COWKIT_X11_RHI)";
@@ -183,7 +203,24 @@ bool rhiPresenting()
 }
 QSurface::SurfaceType rhiSurfaceType() { return QSurface::RasterSurface; }
 void rhiPrepareWindow(QWindow*) {}
-const char* presentInfo() { rhiPresenting(); return info.c_str(); }
+#ifndef COWKIT_X11_WIN32_WINDOWS_QRHI
+const char* presentInfo()
+{
+#ifdef COWKIT_X11_QT_WIN32RHI
+    if (win32Took())   // [patched] 0.39.29
+        return win32PresentInfo();
+#endif
+    rhiPresenting();
+    return info.c_str();
+}
+#endif
+// [patched] 0.39.34, requested by Forrest Cowcat: the QRhi's own line ("Direct3D 11 on <device>", or why not), for a window part
+// that has a presentInfo() of its own (qt/qrhi_on_hwnd_qt.cpp)
+const char* qrhiInfo()
+{
+    rhiPresenting();
+    return info.c_str();
+}
 void rhiForWidgets() { rhiPresenting(); }   // 0.37.42.00
 
 struct RhiPresenter::Impl {};
@@ -204,6 +241,12 @@ void RhiPresenter::releaseResources() {}
 
 namespace {
 
+// [patched] 0.39.34: with Win32 windows this file is one presenter among backend_win32.cpp's, which says the line about the windows
+#ifdef COWKIT_X11_WIN32_WINDOWS_QRHI
+const char kSays[] = "cowkit_x11: Qt's QRhi, for the Win32 windows: %s\n";
+#else
+const char kSays[] = "cowkit_x11: windows presented by %s\n";
+#endif
 QRhi::Implementation impl = QRhi::Null;
 QRhi* rhi = nullptr;
 [[maybe_unused]] QOffscreenSurface* fallbackSurface = nullptr;   // OpenGL
@@ -226,7 +269,7 @@ std::vector<RhiPresenter*> presenters;
 
 QString envValue(const char* name)
 {
-    return QString::fromLocal8Bit(qgetenv(name)).trimmed().toLower();
+    return QString::fromStdString(envLower(name));   // [patched] 0.39.31: one place reads it (above)
 }
 
 QShader loadShader(const char* path)
@@ -280,8 +323,10 @@ bool implOfKey(const QString& k, QRhi::Implementation& i)
 QRhi* makeRhi(QRhi::Implementation i)
 {
     switch (i) {
-#ifdef Q_OS_WIN
+#ifdef COWKIT_X11_QRHI_D3D11
     case QRhi::D3D11: {
+        if (!qtWindowsAreHwnds())
+            return nullptr;
         QRhiD3D11InitParams p;
         return QRhi::create(QRhi::D3D11, &p);
     }
@@ -350,6 +395,8 @@ QRhi::Implementation platformDefault()
 {
 #if defined(Q_OS_WIN)
     return QRhi::D3D11;
+#elif defined(Q_OS_CYGWIN) && defined(COWKIT_X11_QRHI_D3D11)   // [patched] 0.39.26, requested by Forrest Cowcat: a Cygwin program too, when its Qt has Windows' own windows
+    return qtWindowsAreHwnds() ? QRhi::D3D11 : QRhi::OpenGLES2;
 #elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     return QRhi::Metal;
 #elif defined(Q_OS_ANDROID)
@@ -457,7 +504,7 @@ void decide()
                 info = "QPainter (" + (notPossible.empty() ? std::string("no graphics API") : notPossible) + ")";
         }
     }
-    fprintf(stderr, "cowkit_x11: windows presented by %s\n", info.c_str());
+    fprintf(stderr, kSays, info.c_str());
 }
 
 void dropShared()
@@ -481,7 +528,7 @@ void stopRhi(const std::string& why)
     rhi = nullptr;
     useRhi = false;
     info = std::string("QPainter (QRhi ") + implName(impl) + " stopped: " + why + ")";
-    fprintf(stderr, "cowkit_x11: windows presented by %s\n", info.c_str());
+    fprintf(stderr, kSays, info.c_str());
     if (stoppedHandler)
         stoppedHandler();
 }
@@ -509,7 +556,7 @@ void deviceLost()
     }
     info = std::string("QRhi: ") + implName(impl) + " on " + rhiDevice(rhi) +
            " (started again after: the device was lost)";
-    fprintf(stderr, "cowkit_x11: windows presented by %s\n", info.c_str());
+    fprintf(stderr, kSays, info.c_str());
 }
 
 }  // namespace
@@ -546,7 +593,7 @@ std::string rhiDevice(QRhi* r, bool* onCpu)
         }
     }
 #endif
-#ifdef Q_OS_WIN
+#ifdef COWKIT_X11_QRHI_D3D11
     if (r->backend() == QRhi::D3D11) {
         const auto* h = static_cast<const QRhiD3D11NativeHandles*>(r->nativeHandles());
         if (h && h->dev)
@@ -559,6 +606,8 @@ std::string rhiDevice(QRhi* r, bool* onCpu)
 
 bool rhiPresenting()
 {
+    if (win32Took())   // [patched] 0.39.29: Win32RHI has the windows (or had: QPainter after it)
+        return false;
     if (!decided)
         decide();
     return useRhi;
@@ -618,7 +667,20 @@ void rhiPrepareWindow(QWindow* w)
     (void)w;
 }
 
+#ifndef COWKIT_X11_WIN32_WINDOWS_QRHI
 const char* presentInfo()
+{
+#ifdef COWKIT_X11_QT_WIN32RHI
+    if (win32Took())   // [patched] 0.39.29
+        return win32PresentInfo();
+#endif
+    rhiPresenting();
+    return info.c_str();
+}
+#endif
+// [patched] 0.39.34, requested by Forrest Cowcat: the QRhi's own line ("Direct3D 11 on <device>", or why not), for a window part
+// that has a presentInfo() of its own (qt/qrhi_on_hwnd_qt.cpp)
+const char* qrhiInfo()
 {
     rhiPresenting();
     return info.c_str();

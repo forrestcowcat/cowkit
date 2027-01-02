@@ -19,6 +19,7 @@
 // columns that have changed, in requests of at most 64 KB (Xming breaks the connection at large ones), and none while the server
 // has not finished the one before.  xcb/screen.cpp, which this follows, has a graphics card and shared memory besides.
 #include "../xcb/platform.h"
+#include "../core/state.h"
 #include <xcb/xcbext.h>
 #include <cstdlib>
 #include <cstring>
@@ -35,11 +36,17 @@ struct Shown {
 #ifdef YOURS_ON_MINE // CowKit 0.39.18: how MINE shows it: "QRhi: Vulkan on ...", "Direct3D 11 on ...", "GDI (...", "QPainter (..."
 extern "C" const char *CowkitX11PresentInfo(void);
 const char *screenWay() { return CowkitX11PresentInfo(); }
+#ifndef _WIN32
+// [patched] 0.39.21, requested by Forrest Cowcat: is the focus in an EDIT?  Then a phone's keyboard comes up (cowkit_x11.h, SetWantsText)
+extern "C" int yoursWantsText(unsigned long) {
+    return wantsText(GetFocus());
+}
+#endif
 const char *shortWay() {
     static std::string s;
     s = screenWay();
-    if (!s.compare(0, 6, "QRhi: "))
-        s.erase(0, 6);
+    if (auto at = s.find("QRhi: "); at != s.npos) // "QRhi: Vulkan on ...", "Qt Widgets, QRhi: Vulkan on ..."
+        s.erase(0, at + 6);
     s.erase(std::min({s.find(" on "), s.find(" ("), s.size()}));
     return s.c_str();
 }

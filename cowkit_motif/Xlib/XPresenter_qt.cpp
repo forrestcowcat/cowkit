@@ -43,6 +43,7 @@ Q_IMPORT_PLUGIN (QWindowsIntegrationPlugin)
 #include "../../cowkit_x11/graphics/gfxfeed.h"
 #include "../../cowkit_x11/qt/rhipresent_qt.h"
 #endif
+#include "../../cowkit_x11/qt/ensure_app_qt.h"
 #include "XCanvas.h"
 #include "XPresenter.h"
 
@@ -53,20 +54,9 @@ namespace {
 void
 needApp (void)
 {
-	static int ac = 1;
-	static char a0[] = "cowkit";
-	static char *av[] = {a0, nullptr};
-
-	if (QCoreApplication::instance())
-	    return;
-#ifdef _WIN32
-	/* the program's own DPI awareness stays as it is: Qt would switch it to per-monitor */
-	if (!qEnvironmentVariableIsSet ("QT_QPA_PLATFORM"))
-	    qputenv ("QT_QPA_PLATFORM", "windows:dpiawareness=0");
-#endif
-	/* never deleted: the program may end in any order */
-	QGuiApplication *app = new QGuiApplication (ac, av);
-	app->setQuitOnLastWindowClosed (false);
+	/* [patched] 0.39.33, requested by Forrest Cowcat: made in cowkit_x11/qt/ensure_app_qt.h, the one maker.  The program's own
+	 * DPI awareness stays as it is (Qt would switch it to per-monitor).  Never deleted: the program may end in any order */
+	cowx11::be::ensureGuiApplication ("cowkit", cowx11::be::AppKeepDpiAwareness);
 }
 
 /* the child window: shows its picture again whenever it is exposed */

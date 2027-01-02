@@ -734,7 +734,7 @@ $expected = @{
          "deploy_msvc_test" = "cowkit_originals\tests\deploy_msvc_test.ps1"
       }
    }
-   "0.39.19" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
+   "0.39.23" = @{   # 0.40.00 and 0.40.01: as 0.39.08, and cowkit_originals_tests has two more classes since 0.39.09 (SignalTest, SystemPartsTest)
       # pattern -> how many times it is in the build log (-1 for the configure log: see below)
       BuildLog = [ordered]@{
          "warning (C|LNK|D)\d"     = 0   # warnings

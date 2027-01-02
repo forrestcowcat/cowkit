@@ -25,6 +25,7 @@
 // not_cowkit's QRhi D3D9 backend (QRhi::D3D9, QRhiD3D9InitParams) and the shaders have SM3 bytecode.
 
 #include "QrhiPresenter_qt.h"
+#include "../../cowkit_x11/qt/ensure_app_qt.h"
 
 #include <QByteArray>
 #include <QGuiApplication>
@@ -91,30 +92,17 @@ namespace cowkit
         }
 
         // the program has no QGuiApplication (it is not a Qt program): one is made, and kept until the program
-        // ends (Qt does not like a second one). DPI awareness 0: Qt leaves the process's as it was
+        // ends (Qt does not like a second one). DPI awareness 0: Qt leaves the process's as it was.
+        // [patched] 0.39.33, requested by Forrest Cowcat: made in cowkit_x11/qt/ensure_app_qt.h, the one maker.  One thing is
+        // different: the platform was given as an argument ("-platform windows:dpiawareness=0"), which went before the
+        // user's QT_QPA_PLATFORM; now the user's own stays.
         bool ensureApplication(std::string& why)
         {
-          if (QCoreApplication::instance())
-          {
-            if (!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
-            {
-              why = "the program has a QCoreApplication, QRhi needs a QGuiApplication";
-              return false;
-            }
+          if (cowx11::be::ensureGuiApplication( "cowkit_qrhi", cowx11::be::AppKeepDpiAwareness ))
             return true;
-          }
-
-          static int argc = 3;
-          static char arg0[] = "cowkit_qrhi";
-          static char arg1[] = "-platform";
-          static char arg2[] = "windows:dpiawareness=0";
-          static char* argv[] = { arg0, arg1, arg2, nullptr };
-
-#ifndef Q_OS_WIN
-          argc = 1; // (Linux, only to check this file: the default platform)
-#endif
-          new QGuiApplication( argc, argv );   // kept: QCoreApplication::instance() from now on
-          return QGuiApplication::instance() != nullptr;
+          why = QCoreApplication::instance() ? "the program has a QCoreApplication, QRhi needs a QGuiApplication"
+                                             : "no QGuiApplication could be made";
+          return false;
         }
 
         QShader loadShader(const unsigned char* data,std::size_t size)

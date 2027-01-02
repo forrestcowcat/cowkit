@@ -52,6 +52,8 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <functional>
+#include <utility>
 #include <QWidget>
 
 using namespace cowkit::originals;
@@ -244,6 +246,192 @@ private slots:
       AndroidInputAndroidMiddleButton3dr::setMiddleSectorHeld( true );
       AndroidInputAndroidMiddleButton3dr::setMiddleSectorHeld( false );
       AndroidInputAndroidMiddleButton3dr::hapticClick();   // off Android: nothing
+   }
+
+   // 0.39.21: two fingers flicked: the wheel goes on after they are lifted and comes to an end
+   void flickScroll()
+   {
+      struct WheelCount : QObject {
+         int nWheels = 0, nPresses = 0;
+         int nY = 0;
+         bool eventFilter( QObject* pObject, QEvent* pEvent ) override
+         {
+            if ( pObject->isWindowType() && pEvent->type() == QEvent::Wheel ) {
+               ++nWheels;
+               nY += static_cast<QWheelEvent*>( pEvent )->pixelDelta().y();
+            }
+            if ( pObject->isWindowType() && pEvent->type() == QEvent::MouseButtonPress ) ++nPresses;
+            return false;
+         }
+      } count;
+      qApp->installEventFilter( &count );
+      QWidget* pDesktop = pAndroidDesktop_qt();
+      QVERIFY( pDesktop->windowHandle() );
+      const QPoint posMiddle = pDesktop->mapToGlobal( pDesktop->rect().center() );
+      setAndroidPointer_qt( posMiddle );
+      QPointingDevice* pDevice = QTest::createTouchDevice();
+      const QPoint posA = pDesktop->rect().center() + QPoint( -40, 100 ), posB = posA + QPoint( 80, 0 );
+      // nSteps moves of nPixels each, nMs apart; then nRestMs still before the lift
+      const auto fingers = [&]( int nSteps, int nPixels, int nMs, int nRestMs ) {
+         QTest::touchEvent( pDesktop, pDevice ).press( 0, posA, pDesktop ).press( 1, posB, pDesktop );
+         QPoint d;
+         for( int n = 0; n < nSteps; ++n ) {
+            QTest::qWait( nMs );
+            d -= QPoint( 0, nPixels );
+            QTest::touchEvent( pDesktop, pDevice ).move( 0, posA + d, pDesktop ).move( 1, posB + d, pDesktop );
+         }
+         if ( nRestMs ) QTest::qWait( nRestMs );
+         QTest::touchEvent( pDesktop, pDevice ).release( 0, posA + d, pDesktop ).release( 1, posB + d, pDesktop );
+      };
+
+      fingers( 8, 20, 10, 0 );
+      const int nAtLift = count.nWheels, nYAtLift = count.nY;
+      QVERIFY( nAtLift > 0 );
+      QVERIFY( nYAtLift < 0 );                    // up
+      QTest::qWait( 300 );
+      QVERIFY( count.nWheels > nAtLift + 3 );     // goes on
+      QVERIFY( count.nY < nYAtLift - 50 );        // the same way
+      QTRY_VERIFY_WITH_TIMEOUT( [&] { const int n = count.nWheels; QTest::qWait( 200 ); return n == count.nWheels; }(), 5000 );
+
+      // a touch stops it, and that touch is no click
+      fingers( 8, 20, 10, 0 );
+      QTest::qWait( 60 );
+      count.nPresses = 0;
+      QTest::touchEvent( pDesktop, pDevice ).press( 0, posA, pDesktop );
+      QTest::touchEvent( pDesktop, pDevice ).release( 0, posA, pDesktop );
+      const int nStopped = count.nWheels;
+      QTest::qWait( 400 );
+      QCOMPARE( count.nWheels, nStopped );
+      QCOMPARE( count.nPresses, 0 );
+
+      // the fingers rest before the lift, or move slowly: no flick
+      fingers( 8, 20, 10, 150 );
+      const int nRested = count.nWheels;
+      QTest::qWait( 200 );
+      QCOMPARE( count.nWheels, nRested );
+      fingers( 12, 2, 25, 0 );
+      const int nSlow = count.nWheels;
+      QTest::qWait( 200 );
+      QCOMPARE( count.nWheels, nSlow );
+
+      // a tap is a click again
+      count.nPresses = 0;
+      QTest::touchEvent( pDesktop, pDevice ).press( 0, posA, pDesktop );
+      QTest::touchEvent( pDesktop, pDevice ).release( 0, posA, pDesktop );
+      QTRY_COMPARE( count.nPresses, 1 );
+      qApp->removeEventFilter( &count );
+   }
+
+   // 0.39.21: a pen is the mouse at its tip; its button, its eraser; a hand on the glass meanwhile does nothing
+   void penIsTheMouse()
+   {
+      struct Record : QObject {
+         QStringList aso;
+         QPoint posPress;
+         bool eventFilter( QObject* pObject, QEvent* pEvent ) override
+         {
+            if ( !pObject->isWindowType() ) return false;
+            const QEvent::Type type = pEvent->type();
+            if ( type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease && type != QEvent::MouseMove ) return false;
+            const QMouseEvent* pMouse = static_cast<QMouseEvent*>( pEvent );
+            const char* szButton = pMouse->button() == Qt::LeftButton ? "L" : pMouse->button() == Qt::RightButton ? "R"
+                                 : pMouse->button() == Qt::MiddleButton ? "M" : "";
+            if ( type == QEvent::MouseButtonPress ) posPress = pMouse->globalPosition().toPoint();
+            aso << QString::fromLatin1( type == QEvent::MouseButtonPress ? "down" : type == QEvent::MouseButtonRelease ? "up" : "move" )
+                   + QString::fromLatin1( szButton );
+            return false;
+         }
+         QString soTake() { const QString so = aso.join( QLatin1Char( ' ' ) ); aso.clear(); return so; }
+      } record;
+      qApp->installEventFilter( &record );
+      QWidget* pDesktop = pAndroidDesktop_qt();
+      QWindow* pWindow = pDesktop->windowHandle();
+      const QPointingDevice tip( QStringLiteral( "pen" ), 71, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                                 QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3 );
+      const QPointingDevice eraser( QStringLiteral( "eraser" ), 72, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Eraser,
+                                    QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3 );
+      const auto pen = [&]( QEvent::Type type, const QPointingDevice& device, QPointF pos, int nButtons, qreal dPressure ) {
+         const Qt::MouseButtons buttons = Qt::MouseButtons::fromInt( nButtons );
+         QTabletEvent event( type, &device, pos, pWindow->mapToGlobal( pos ), dPressure, 0, 0, 0, 0, 0, Qt::NoModifier, Qt::NoButton, buttons );
+         QCoreApplication::sendEvent( pWindow, &event );
+         QVERIFY( event.isAccepted() );
+      };
+      const QPointF posA( pDesktop->rect().center() ), posB = posA + QPointF( 60, 30 );
+
+      // the tip: press, a wobble that is none, a drag, up
+      pen( QEvent::TabletPress, tip, posA, 1, 0.4 );
+      QCOMPARE( dAndroidPenPressure_qt(), 0.4 );
+      QCOMPARE( record.soTake(), QStringLiteral( "move downL" ) );
+      QCOMPARE( record.posPress, pWindow->mapToGlobal( posA ).toPoint() );
+      pen( QEvent::TabletMove, tip, posA + QPointF( 1, 1 ), 1, 0.5 );
+      QCOMPARE( record.soTake(), QString() );
+      pen( QEvent::TabletMove, tip, posB, 1, 0.5 );
+      QCOMPARE( record.soTake(), QStringLiteral( "move" ) );
+      QCOMPARE( posAndroidPointer_qt(), pWindow->mapToGlobal( posB ).toPoint() );
+      // the hand lands while the pen is down, and lifts: nothing
+      QPointingDevice* pHand = QTest::createTouchDevice();
+      QTest::touchEvent( pDesktop, pHand ).press( 0, QPoint( 30, 30 ), pDesktop );
+      QTest::touchEvent( pDesktop, pHand ).move( 0, QPoint( 90, 90 ), pDesktop );
+      QTest::touchEvent( pDesktop, pHand ).release( 0, QPoint( 90, 90 ), pDesktop );
+      QCOMPARE( record.soTake(), QString() );
+      QCOMPARE( posAndroidPointer_qt(), pWindow->mapToGlobal( posB ).toPoint() );
+      pen( QEvent::TabletRelease, tip, posB, 0, 0 );
+      QCOMPARE( record.soTake(), QStringLiteral( "upL" ) );
+      QCOMPARE( dAndroidPenPressure_qt(), 0.0 );
+
+      // the pen's button, by its old number and its new one; the eraser
+      for( int nButtons : { 0x02, 0x20, 0x22 } ) {
+         QTest::qWait( 450 );
+         pen( QEvent::TabletPress, tip, posA, nButtons, 0.4 );
+         pen( QEvent::TabletRelease, tip, posA, 0, 0 );
+         QVERIFY( record.soTake().endsWith( QStringLiteral( "downR upR" ) ) );   // (no move: it is there already)
+      }
+      pen( QEvent::TabletPress, eraser, posB, 1, 0.4 );
+      pen( QEvent::TabletRelease, eraser, posB, 0, 0 );
+      QVERIFY( record.soTake().endsWith( QStringLiteral( "downM upM" ) ) );
+
+      // two taps a little apart: both at the first one's place (a double click)
+      QTest::qWait( 450 );
+      pen( QEvent::TabletPress, tip, posA, 1, 0.4 );
+      pen( QEvent::TabletRelease, tip, posA, 0, 0 );
+      pen( QEvent::TabletPress, tip, posA + QPointF( 4, 3 ), 1, 0.4 );
+      QCOMPARE( record.posPress, pWindow->mapToGlobal( posA ).toPoint() );
+      pen( QEvent::TabletRelease, tip, posA + QPointF( 4, 3 ), 0, 0 );
+      record.soTake();
+
+      // the pen's next events already there while one is handled (Qt's queue): in their order, none inside another
+      QTest::qWait( 450 );
+      struct Nested : QObject {
+         std::function<void()> next;
+         bool eventFilter( QObject* pObject, QEvent* pEvent ) override
+         {
+            if ( pObject->isWindowType() && pEvent->type() == QEvent::MouseButtonPress && next ) std::exchange( next, nullptr )();
+            return false;
+         }
+      } nested;
+      nested.next = [&]() {
+         pen( QEvent::TabletRelease, tip, posB, 0, 0 );
+         pen( QEvent::TabletPress, tip, posB, 1, 0.4 );
+         pen( QEvent::TabletRelease, tip, posB, 0, 0 );
+      };
+      qApp->installEventFilter( &nested );
+      pen( QEvent::TabletPress, tip, posB, 1, 0.4 );
+      QCOMPARE( record.soTake(), QStringLiteral( "move downL upL downL upL" ) );
+      qApp->removeEventFilter( &nested );
+
+      // the pen gone: a finger is a finger again; the pen comes down during it: that touch is over
+      QTest::qWait( 450 );
+      QTest::touchEvent( pDesktop, pHand ).press( 0, QPoint( 30, 30 ), pDesktop );
+      QTest::touchEvent( pDesktop, pHand ).move( 0, QPoint( 80, 80 ), pDesktop );
+      QVERIFY( record.soTake().contains( QStringLiteral( "move" ) ) );
+      pen( QEvent::TabletPress, tip, posA, 1, 0.4 );
+      record.soTake();
+      QTest::touchEvent( pDesktop, pHand ).move( 0, QPoint( 150, 150 ), pDesktop );
+      QTest::touchEvent( pDesktop, pHand ).release( 0, QPoint( 150, 150 ), pDesktop );
+      QCOMPARE( record.soTake(), QString() );
+      pen( QEvent::TabletRelease, tip, posA, 0, 0 );
+      QCOMPARE( record.soTake(), QStringLiteral( "upL" ) );
+      qApp->removeEventFilter( &record );
    }
 };
 

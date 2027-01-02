@@ -52,6 +52,7 @@ namespace win32rhi { struct Drawn; }   // ../../win32rhi/win32rhi.h
 namespace cowx11 {
 namespace be {
 
+std::string envLower(const char* name);   // [patched] 0.39.31: an environment variable, trimmed, lower case
 // decided once (the first call): should normal top-level windows present through QRhi?
 bool rhiPresenting();
 // [patched] 0.37.20, requested by Forrest Cowcat: called when QRhi stops while the program runs (a failure, or a
@@ -65,6 +66,7 @@ QSurface::SurfaceType rhiSurfaceType();
 void rhiPrepareWindow(QWindow* w);
 // one line: "QRhi: Direct3D 11 on <device>" or "QPainter (<why>)"; for logs and tests
 const char* presentInfo();
+const char* qrhiInfo();   // [patched] 0.39.34: the QRhi part of that line alone (starts it, as presentInfo() does)
 // (0.37.10) the program's saved choice (see cowkit_x11.h, CowkitX11SetSettings)
 void setSettings(const char* organization, const char* application);
 std::string savedPresenter();

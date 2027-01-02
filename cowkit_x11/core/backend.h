@@ -169,6 +169,7 @@ void putPixels(const PaintState&, int dx, int dy, int w, int h, const uint32_t* 
 bool clipboardHasSelection();
 bool clipboardText(int which, std::string& utf8);           // false: no text there
 void setClipboardText(int which, const std::string& utf8);
+bool clipboardHasText(int which);   // [patched] 0.39.20, requested by Forrest Cowcat: without opening it (the text is read when somebody pastes)
 void setClipboardTextAsOther(int which, const std::string& utf8);   // tests: as another program would (Ev::ClipboardChanged follows)
 
 // --- fonts: ([patched] 0.37.17, requested by Forrest Cowcat) none in the backend any more: X's bitmap

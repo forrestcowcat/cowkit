@@ -38,7 +38,7 @@
 
 namespace cowkit::graphics {
 
-// Whether drawing goes into Scenes now; setGpuDrawing: off forgets them all (generation: which forgetting).
+// Whether drawing goes into Scenes now (for the card to draw, or for FXAA to know the text: 0.39.22); setGpuDrawing: off forgets them all (generation: which forgetting).
 struct GpuDrawing { bool on = false; unsigned generation = 0; };
 extern GpuDrawing gpuDrawing;
 void setGpuDrawing(bool);
@@ -116,6 +116,9 @@ public:
     // as triangles, in drawing order; the masks go to the atlas.  false: they do not fit there
     bool mesh(SceneMesh&) const;
     size_t shapes() const { return items_.size(); }
+    // [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): the pixels of r near a slanted line or a curve, for
+    // FXAA: m gets r.w x r.h bytes, 1 for them.  Never those of text or of a picture
+    void slanted(const Rect& r, std::vector<uint8_t>& m) const;
 
 private:
     struct Shape {

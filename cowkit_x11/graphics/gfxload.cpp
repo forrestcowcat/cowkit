@@ -29,7 +29,7 @@
 #include <algorithm>
 #include <atomic>
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -55,7 +55,7 @@ namespace {
 
 std::atomic<int> load{-1};
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 
 template <class F> bool find(HMODULE m, const char* name, F& f)
 {

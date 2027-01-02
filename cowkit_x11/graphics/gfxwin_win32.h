@@ -102,7 +102,6 @@ private:
     Hwnd hwnd_;
     Composer composer_;
     DisplayHdr hdr_, display_;
-    unsigned long asked_ = 0;
     bool composed_ = false, drawn_ = false, bare_ = false;
     bool ask(const std::vector<Placed>& views, const std::string& api, bool capable);
     Tick ticking_ = Tick::Off;

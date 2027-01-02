@@ -59,12 +59,15 @@ struct Options {
     bool vsync = true;      // one frame per screen refresh; off: as many as it can
     bool gpu = false;       // 0.37.35.10: the graphics card draws the pictures' shapes (gfxscene.h), where it can
     int msaa = 4;           // ... with so many samples a pixel, 0: none
+    // [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): edges smoothed after
+    // the picture is drawn, by the CPU, so with every way to the screen; not while the card draws the shapes
+    bool fxaa = false;
 };
 const Options& options();
 // Options by name, as a program keeps them: api, hud, hdrswitch, hdr, shadows, vsync ("on" / "off"),
-// draw ("cpu" / "gpu"), msaa ("off", "2", "4", "8").
+// draw ("cpu" / "gpu"), msaa ("off", "2", "4", "8"), fxaa ("on" / "off").
 // The environment wins at the start: COWKIT_GRAPHICS_HUD, _HDRSWITCH, _HDR,
-// _SHADOWS, _VSYNC, _DRAW, _MSAA.  false: no such name.
+// _SHADOWS, _VSYNC, _DRAW, _MSAA, _FXAA.  false: no such name.
 bool setOption(const std::string& name, const std::string& value);
 std::string option(const std::string& name);
 bool optionFromEnvironment(const std::string& name);
@@ -78,6 +81,10 @@ void setProductName(const std::string&);
 // Options::gpu changes nothing.  Until said: maybe.
 void setGpuCapable(bool);
 bool gpuCapable();
+// [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): whether FXAA is at work: chosen, and
+// the card does not draw the shapes
+bool fxaaOn();
+const int kFxaaReach = 3;                // a changed pixel changes others so far away
 // [patched] 0.37.43.00, requested by Forrest Cowcat (2026-12-23 22:43 "motif的hud写了吗？"): the same for options().vsync (said by who presents)
 void setVsyncCapable(bool);
 bool vsyncCapable();
@@ -95,6 +102,8 @@ void setTextPainter(TextPainter*);       // kept by the caller; nullptr: the 7x1
 // 0.37.35.19: the display's colours, 0xRRGGBB: the API and HDR (also the arrow, and the triangle while the
 // display is hidden), the frame rates, the GPU; without this they are yellow, green and orange
 void setTextColors(uint32_t api, uint32_t rates, uint32_t gpu);
+
+class Scene;                             // gfxscene.h
 
 // a small picture: 0xAARRGGBB, premultiplied
 struct Image {
@@ -223,7 +232,9 @@ void allViews(const std::function<void(View&)>&);
 std::function<void(View&, int screenX, int screenY)>& menuHook();
 
 // ---- the picture with everything on it
-struct Placed { View* view; Rect at; };          // where a view is in the picture
+// where a view is in the picture.  [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): scene: what was
+// drawn there (gfxscene.h), for FXAA to know the slanted lines; nullptr: no FXAA there
+struct Placed { View* view; Rect at; const Scene* scene = nullptr; };
 class Composer {
 public:
     // pixels: w x h, stride pixels a row, 0x00RRGGBB; dirty: what changed since the last call, n < 0:
@@ -243,7 +254,8 @@ private:
     std::vector<Rect> changed_;
     std::vector<Shown> shown_;
     int w_ = 0, h_ = 0;
-    bool all_ = true, hdr_ = false;
+    bool all_ = true, hdr_ = false, fxaa_ = false;
+    std::vector<uint8_t> slanted_;   // copy()'s
 };
 
 // ---- gfxload.cpp: the GPU's load in percent, -1 when not known; the first call starts measuring

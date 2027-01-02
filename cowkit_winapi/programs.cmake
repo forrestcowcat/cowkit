@@ -22,7 +22,12 @@ function(cowkit_winapi_rc target in)   # the program's own resources, inside it
   file(WRITE "${_s}" "    .section .rodata\n    .globl yours_rc_begin\n    .globl yours_rc_end\n    .balign 16\nyours_rc_begin:\n"
     "    .incbin \"${_res}\"\nyours_rc_end:\n    .byte 0\n#if defined(__linux__) && defined(__ELF__)\n    .section .note.GNU-stack,\"\",%progbits\n#endif\n")
   set_source_files_properties("${_s}" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xassembler-with-cpp" OBJECT_DEPENDS "${_res}")
-  target_sources(${target} PRIVATE "${_s}")
+  if(ANDROID)   # 0.39.21: Clang puts the program's own -include in front of it, C++ in an assembler file: on its own, without them
+    add_library(${target}_rc OBJECT "${_s}")
+    target_sources(${target} PRIVATE $<TARGET_OBJECTS:${target}_rc>)
+  else()
+    target_sources(${target} PRIVATE "${_s}")
+  endif()
 endfunction()
 # Windows' programs write <CommCtrl.h> or <commctrl.h>, and Windows does not care: both, for file systems that do
 function(cowkit_winapi_spellings target)

@@ -84,6 +84,11 @@ void androidInputStart_qt( QMenuBar* pMenuBar );
 // (input methods) and is not read-only
 bool bAndroidWantsKeyboard_qt( QWidget* pWidget );
 
+// CowKit 0.39.21, requested by Forrest Cowcat ("再加上手写笔支持"): how hard the pen's tip presses now, 0 to 1
+// (0: it does not touch).  A pen is the mouse for the program (Touch > Pen Button); this is for one that draws.
+// (Its tilt and rotation: Qt's Android plugin does not pass them on.)
+qreal dAndroidPenPressure_qt();
+
 // for the test program: the pointer's place, and touchpad mode on / off
 QPoint posAndroidPointer_qt();
 void setAndroidPointer_qt( const QPoint& posGlobal );

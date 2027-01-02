@@ -283,7 +283,7 @@ namespace
 {
 	// spaces around it are allowed, anything else is not
 	template <class T>
-	bool read(const std::string& text,T& t,bool words = false)
+	bool readValue(const std::string& text,T& t,bool words = false)
 	{
 		std::istringstream s(text);
 		s.imbue(std::locale::classic());	// a point, whatever the language
@@ -301,7 +301,7 @@ namespace
 	std::optional<T> number(const std::string& text)
 	{
 		T t{};
-		return read(text,t) ? std::optional<T>(t) : std::nullopt;
+		return readValue(text,t) ? std::optional<T>(t) : std::nullopt;
 	}
 }
 
@@ -354,5 +354,5 @@ template <> std::optional<double> JsonTree::as<double>() const { return number<d
 template <> std::optional<bool> JsonTree::as<bool>() const
 {
 	bool b = false;
-	return ::read(value,b) || ::read(value,b,true) ? std::optional<bool>(b) : std::nullopt;
+	return readValue(value,b) || readValue(value,b,true) ? std::optional<bool>(b) : std::nullopt;
 }

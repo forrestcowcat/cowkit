@@ -19,6 +19,7 @@
  */
 // graphics_qt.cpp: see graphics_qt.h.  CowKit 0.37.35.08, requested by Forrest Cowcat.
 #include "qt5or6_qt.h"   // [patched] 0.39.19
+#include "hwnd_qt.h"   // [patched] 0.39.26
 #include "graphics_qt.h"
 
 #include <QCloseEvent>
@@ -35,7 +36,7 @@
 
 #include <algorithm>
 
-#ifdef _WIN32
+#ifdef COWKIT_X11_QT_HWND
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -274,7 +275,7 @@ WindowGraphicsQt::~WindowGraphicsQt()
         delete f;
 }
 
-#ifdef _WIN32
+#ifdef COWKIT_X11_QT_HWND
 #ifdef COWKIT_X11_QT_WIDGET
 static WId topId(QWidget* w) { return w->window()->winId(); }   // (a child widget is given no window of its own)
 #else
@@ -288,9 +289,9 @@ void WindowGraphicsQt::ask(const std::vector<gfx::Placed>& views, const std::str
     bool wanted = false, on = false;
     any = false;
     std::string why;
-#ifdef _WIN32
+#ifdef COWKIT_X11_QT_HWND   // [patched] 0.39.26, requested by Forrest Cowcat: a Cygwin program too, when its Qt has Windows' own windows
     gfx::DisplayHdr d;
-    if (gfx::options().hdrSwitch && !views.empty())
+    if (be::qtWindowsAreHwnds() && gfx::options().hdrSwitch && !views.empty())
         d = gfx::displayHdr(reinterpret_cast<HWND>(topId(window_)));
     on = capable && d.on;
     why = gfx::whyNoHdr(capable, api, d);
@@ -320,7 +321,8 @@ bool WindowGraphicsQt::prepare(const std::vector<gfx::Placed>& views, const std:
         drawn_ = composed_ = false;
         composer_.reset();
     }
-    if ((!any && !hdr_) || img.format() != QImage::Format_RGB32) {
+    // [patched] 0.39.22, requested by Forrest Cowcat: FXAA
+    if ((!any && !hdr_ && (views.empty() || !gfx::fxaaOn())) || img.format() != QImage::Format_RGB32) {
         if (composed_)
             composer_.reset();
         composed_ = hdr_ = false;

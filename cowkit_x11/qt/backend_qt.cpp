@@ -34,12 +34,14 @@
 #include "../core/backend_draw.h"
 #include "backend_common_qt.h"   // [patched] 0.37.42.00: shared with backend_widget_qt.cpp
 #include "surf_qt.h"
+#include "../core/backend_draw.h"   // [patched] 0.39.30: surfaceBits
 #include "enlarge_qt.h"   // [patched] 0.39.14, requested by Forrest Cowcat
 
 #include "../core/scenetap.h"         // [patched] 0.37.35.17
 #include "../graphics/gfxfeed.h"
 #include "graphics_qt.h"   // [patched] 0.37.35.08, requested by Forrest Cowcat: the graphics options
 #include "rhipresent_qt.h"
+#include "win32present_qt.h"   // [patched] 0.39.29, requested by Forrest Cowcat: Qt windows presented by Win32RHI
 
 #include <QAbstractEventDispatcher>
 #include <QBackingStore>
@@ -83,7 +85,8 @@
 #include <memory>
 #include <vector>
 
-#ifdef _WIN32
+#include "hwnd_qt.h"   // [patched] 0.39.26, requested by Forrest Cowcat: a Cygwin program too, when its Qt has Windows' own windows
+#ifdef COWKIT_X11_QT_HWND
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -105,10 +108,27 @@ static TopWindow* pointerGrabber = nullptr;   // the window holding the pointer 
 
 // ---- top-level windows
 
+// [patched] 0.39.30, requested by Forrest Cowcat ("任何一步 混接都可以"): Qt windows with the GDI drawing part (COWKIT_X11_DRAW=GDI or
+// GDI_QPAINTER; win32/draw_gdi*.cpp).  This file then knows nothing of what a surface is: it asks the drawing part for the
+// pixels (core/backend_draw.h, surfaceBits) and looks at them as a QImage, no copy.  With QPainter drawing: as before.
+#ifdef COWKIT_X11_QT_DRAW_GDI
+typedef void TopSurf;
+static QImage imageOfSurface(Surface s)
+{
+    const SurfaceBits b = surfaceBits(s);
+    return QImage(reinterpret_cast<const uchar*>(b.pixels), b.width, b.height, b.stride * 4, QImage::Format_RGB32);
+}
+#else
+typedef Surf TopSurf;
+#endif
+
 class TopWindow;
 static TopWindow* delivering = nullptr;   // the window whose event is being handed to the X side
 static std::vector<TopWindow*> allTops;   // [patched] 0.37.20: to switch them all to QPainter when QRhi stops
 static void rhiStopped();
+#ifdef COWKIT_X11_QT_WIN32RHI
+static void win32Stopped();   // [patched] 0.39.29
+#endif
 
 // [patched] 0.39.18, requested by Forrest Cowcat: Wayland knows no window without a window manager and no places on the screen; a menu
 // is an xdg_popup of the window it belongs to.  Qt makes one of a Qt::ToolTip that has a transient parent
@@ -129,6 +149,15 @@ public:
             setFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
         // [patched] CowKit 0.37.7 (3b-M6), requested by Forrest Cowcat: how the picture gets on the
         // screen -- QRhi when built and working (not for menus and tool tips), else QPainter
+#ifdef COWKIT_X11_QT_WIN32RHI
+        // [patched] 0.39.29, requested by Forrest Cowcat ("任何一步 混接都可以"): or CowKit's Win32RHI on this Qt window's HWND
+        // (win32present_qt.h); asked before QRhi, which is then not started at all
+        if (!bypassWm && win32Presenting()) {
+            setSurfaceType(QSurface::RasterSurface);
+            win32Presenter_ = new Win32Presenter(this);
+            setWin32StoppedHandler(win32Stopped);
+        } else
+#endif
         if (!bypassWm && rhiPresenting()) {
             setSurfaceType(rhiSurfaceType());
             rhiPrepareWindow(this);
@@ -144,16 +173,31 @@ public:
         allTops.erase(std::remove(allTops.begin(), allTops.end(), this), allTops.end());
         graphics_.reset();   // [patched] 0.37.35.08
         delete presenter_;   // its swap chain before the native window goes
+#ifdef COWKIT_X11_QT_WIN32RHI
+        delete win32Presenter_;
+#endif
         delete backingStore_;
+#ifdef COWKIT_X11_QT_DRAW_GDI
+        if (surf_)
+            freeSurface(surf_);   // [patched] 0.39.30
+#else
         delete surf_;
+#endif
     }
-    Surf* surf_ = nullptr;
+    TopSurf* surf_ = nullptr;
     // [patched] 0.37.20, requested by Forrest Cowcat (as 3a's GDI fallback): QRhi stopped while running -- this window goes
     // on with QPainter.  A window's surface type is fixed when its native window is made, so the native
     // window is made again as a raster one (same geometry, same visibility; the X side sees nothing but
     // a new expose).  Called later from the event loop, never inside the failed present.
     void switchToQPainter()
     {
+#ifdef COWKIT_X11_QT_WIN32RHI
+        // [patched] 0.39.29: the same for a window Win32RHI presented (its swap chain goes with the native window)
+        if (win32Presenter_) {
+            delete win32Presenter_;
+            win32Presenter_ = nullptr;
+        } else
+#endif
         if (!presenter_)
             return;
         delete presenter_;
@@ -196,8 +240,8 @@ public:
     // [patched] 0.37.35.20, requested by Forrest Cowcat: the title bar's colours; nothing but on Windows
     void titleBar()
     {
-#ifdef _WIN32
-        if (!bypass_ && QWindow::handle())
+#ifdef COWKIT_X11_QT_HWND
+        if (be::qtWindowsAreHwnds() && !bypass_ && QWindow::handle())
             cowkit::graphics::titleBar(reinterpret_cast<HWND>(winId()));
 #endif
     }
@@ -209,7 +253,11 @@ protected:
     {
         if (!surf_)
             return;
+#ifdef COWKIT_X11_QT_DRAW_GDI
+        const QImage surface = imageOfSurface(surf_);   // [patched] 0.39.30: the drawing part's pixels, looked at in place
+#else
         const QImage& surface = surf_->img;
+#endif
         const bool drawn = !region.isEmpty();   // [patched] 0.37.35.09
         // [patched] 0.37.35.08: the graphics options over it, HDR when they say so
         std::vector<cowkit::graphics::Placed> at;
@@ -219,7 +267,11 @@ protected:
         const win32rhi::Drawn* drawing = nullptr;
         QImage composed;
         if (!at.empty() || graphics_) {
-            const std::string api = presenter_ ? rhiApiName() : std::string("QPainter");
+            std::string api = presenter_ ? rhiApiName() : std::string("QPainter");
+#ifdef COWKIT_X11_QT_WIN32RHI
+            if (win32Presenter_)
+                api = win32ApiName();   // [patched] 0.39.29: the options' window names it; no HDR, nothing drawn by the card yet
+#endif
             drawing = drawnFrame(at, api, region);   // [patched] 0.37.35.17
             laid = drawing || graphics()->prepare(at, api, presenter_ && !noHdr_ && rhiCanHdr(), surface, region);
             if (presenter_) {
@@ -262,13 +314,18 @@ protected:
         // [patched] 0.39.14, requested by Forrest Cowcat: at 125%, 150% ... the CPU's picture, enlarged (as win32/backend_win32.cpp)
         const bool can = presenter_ && RhiPresenter::canDraw() && !wantsEnlarger(devicePixelRatio());
         cowkit::graphics::setGpuCapable(can);
-        if (!can || !scene::on() || at.empty())
+        if (!can || !cowkit::graphics::options().gpu || at.empty())
             return nullptr;
         std::vector<const cowkit::graphics::Scene*> scenes;
         for (const cowkit::graphics::Placed& p : at)
             scenes.push_back(scene::of(static_cast<Surface>(surf_), p.view, Rect{ p.at.x, p.at.y, p.at.w, p.at.h }));
         cowkit::graphics::GpuFrame frame;
-        if (!graphics()->prepareDrawn(at, scenes, api, !noHdr_ && rhiCanHdr(), surf_->img, region, frame))
+#ifdef COWKIT_X11_QT_DRAW_GDI
+        const QImage surface = imageOfSurface(surf_);
+#else
+        const QImage& surface = surf_->img;
+#endif
+        if (!graphics()->prepareDrawn(at, scenes, api, !noHdr_ && rhiCanHdr(), surface, region, frame))
             return nullptr;
         return feeder_.feed(frame);
     }
@@ -277,6 +334,12 @@ protected:
     {
         if (presenter_)
             return presenter_->present(img, region, drawing);
+#ifdef COWKIT_X11_QT_WIN32RHI
+        // [patched] 0.39.29: Win32RHI; when it stops, this picture goes the QPainter way below at once, and the window is
+        // made again as a QPainter one from the event loop (win32Stopped)
+        if (win32Presenter_ && win32Presenter_->present(img, region))
+            return true;
+#endif
         if (!backingStore_)
             backingStore_ = new QBackingStore(this);
         if (backingStore_->size() != size()) {
@@ -334,6 +397,12 @@ protected:
         if (e->type() == QEvent::PlatformSurface &&
             static_cast<QPlatformSurfaceEvent*>(e)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated)
             titleBar();   // each native window: Qt gives it Windows' own colours
+#ifdef COWKIT_X11_QT_WIN32RHI
+        // [patched] 0.39.31, requested by Forrest Cowcat: Win32RHI's swap chain belongs to the native window Qt is about to destroy
+        if (e->type() == QEvent::PlatformSurface && win32Presenter_ &&
+            static_cast<QPlatformSurfaceEvent*>(e)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
+            win32Presenter_->windowGone();
+#endif
         if (e->type() == QEvent::UpdateRequest) {
             QRegion r = pending_;
             pending_ = QRegion();
@@ -426,6 +495,9 @@ public:
 private:
     int wheelAccum_ = 0;
     RhiPresenter* presenter_ = nullptr;     // 0.37.7: QRhi, or none (QPainter)
+#ifdef COWKIT_X11_QT_WIN32RHI
+    Win32Presenter* win32Presenter_ = nullptr;   // [patched] 0.39.29: Win32RHI on this window's HWND, or none
+#endif
     QBackingStore* backingStore_ = nullptr;
     Enlarger enlarger_;   // [patched] 0.39.14, requested by Forrest Cowcat
     std::unique_ptr<WindowGraphicsQt> graphics_;   // [patched] 0.37.35.08
@@ -486,6 +558,14 @@ static void rhiStopped()
     });
 }
 
+#ifdef COWKIT_X11_QT_WIN32RHI
+// [patched] 0.39.29, requested by Forrest Cowcat: Win32RHI stopped (win32present_qt.cpp) -- the same
+static void win32Stopped()
+{
+    rhiStopped();
+}
+#endif
+
 void TopWindow::key(QKeyEvent* e, bool press)
 {
     unsigned long ks = keysymOf(e);
@@ -531,7 +611,7 @@ Top newTop(unsigned long xid, int x, int y, int w, int h, bool bypassWm, bool us
     t->asked_ = QPoint(x, y);
     t->usePosition_ = usePosition;
     t->frameAt_ = usePosition && !bypassWm && y >= 0 && y < 30;
-    t->surf_ = static_cast<Surf*>(newSurface(w, h, 24));
+    t->surf_ = static_cast<TopSurf*>(newSurface(w, h, 24));
     scene::plain(static_cast<Surface>(t->surf_));   // [patched] 0.37.35.17: its views have scenes, not the window
     // [patched] 0.39.18, requested by Forrest Cowcat: a window at the screen's top edge (Consed's main window asks for 0, 0): its frame
     // goes there, as window managers do it (ICCCM 4.1.2.3, NorthWestGravity), or its title bar would be above the screen
@@ -579,7 +659,7 @@ void showTop(Top t, bool show)
 }
 void titleColors(bool dark, uint32_t caption, uint32_t text)   // [patched] 0.37.35.20
 {
-#ifdef _WIN32
+#ifdef COWKIT_X11_QT_HWND
     cowkit::graphics::setTitleColors(dark, caption, text);
     for (TopWindow* t : allTops)
         t->titleBar();

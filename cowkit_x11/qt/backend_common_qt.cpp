@@ -29,6 +29,10 @@
 // backend_widget_qt.cpp (it is a QWidget): time, waiting, the clipboard, the screen, keys as X keysyms, cursors.
 // Moved here from backend_qt.cpp, unchanged.  Only Qt headers here.
 #include "backend_common_qt.h"
+#ifdef COWKIT_X11_QT_DRAW_GDI
+#include "../win32/draw_gdi.h"   // [patched] 0.39.30
+#include "app_qt.h"
+#endif
 #include "../core/backend_draw.h"
 #include "../graphics/gfxfeed.h"
 #include "graphics_qt.h"
@@ -96,9 +100,12 @@ static void watchClipboard()
         QClipboard* c = QGuiApplication::clipboard();
         if (which == 0 ? c->ownsClipboard() : c->ownsSelection())
             return;
+#ifndef Q_OS_WIN   // [patched] 0.39.20, requested by Forrest Cowcat: on Windows ownsClipboard() knows; and the text stays unread until somebody pastes (every copy in any
+                   // program was read here: "QWindowsClipboard: Unable to obtain clipboard" when that program still had it open)
         std::string now = c->text(mode).toUtf8().toStdString();
         if (haveLastSet[which] && now == lastSet[which])
             return;
+#endif
         haveLastSet[which] = false;
         Event ev;
         ev.type = Ev::ClipboardChanged;
@@ -127,6 +134,17 @@ bool clipboardText(int which, std::string& utf8)
     return true;
 }
 
+bool clipboardHasText(int which)
+{
+#ifdef Q_OS_WIN
+    return which == 0 && (IsClipboardFormatAvailable(CF_UNICODETEXT) || IsClipboardFormatAvailable(CF_TEXT));
+#else
+    QClipboard* cb = QGuiApplication::clipboard();
+    const QMimeData* md = cb ? cb->mimeData(modeOf(which)) : nullptr;
+    return md && md->hasText();
+#endif
+}
+
 void setClipboardText(int which, const std::string& utf8)
 {
     QClipboard* cb = QGuiApplication::clipboard();
@@ -135,7 +153,7 @@ void setClipboardText(int which, const std::string& utf8)
     settingClipboard = true;
     lastSet[which] = utf8;
     haveLastSet[which] = true;
-    cb->setText(QString::fromUtf8(utf8.data(), (qsizetype)utf8.size()), modeOf(which));
+    cb->setText(QString::fromStdString(utf8), modeOf(which));
     settingClipboard = false;
 }
 
@@ -153,7 +171,15 @@ void setClipboardTextAsOther(int which, const std::string& utf8)
 
 void init()
 {
+#ifdef COWKIT_X11_QT_DRAW_GDI
+    qtAppInit();   // [patched] 0.39.30: the GDI drawing part makes no application object (qt/app_qt.h); with QPainter drawing, drawInit does
+#endif
     drawInit();   // [patched] CowKit 0.37.11 (tier 3a-M1), requested by Forrest Cowcat: the application object (and its exit clean-up) and the fonts
+#ifdef COWKIT_X11_QT_DRAW_GDI
+    // [patched] 0.39.30, requested by Forrest Cowcat: Qt windows with GDI drawing -- Qt looks at the same pixels as QImage::Format_RGB32
+    // (presenting, the options' pictures), so GDI keeps their top byte at 255 (as with qt/draw_bridge_qt.cpp)
+    gdi::keepTopByte = true;
+#endif
     clock_.start();
     watchClipboard();
     cowkit::graphics::setGpuCapable(false);   // [patched] 0.37.35.10; 0.37.35.17: until a window presents with QRhi
@@ -168,6 +194,9 @@ std::string programDir()
 void shutdown()
 {
     drawShutdown();
+#ifdef COWKIT_X11_QT_DRAW_GDI
+    qtAppShutdown();   // [patched] 0.39.30
+#endif
 }
 
 void screenSize(int& w, int& h, int& mmw, int& mmh)

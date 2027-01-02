@@ -67,6 +67,7 @@ const Name kNames[] = {
     {"hud", "COWKIT_GRAPHICS_HUD"}, {"hdrswitch", "COWKIT_GRAPHICS_HDRSWITCH"}, {"hdr", "COWKIT_GRAPHICS_HDR"},
     {"shadows", "COWKIT_GRAPHICS_SHADOWS"}, {"vsync", "COWKIT_GRAPHICS_VSYNC"},
     {"draw", "COWKIT_GRAPHICS_DRAW"}, {"msaa", "COWKIT_GRAPHICS_MSAA"},
+    {"fxaa", "COWKIT_GRAPHICS_FXAA"},   // [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): 
 };
 
 bool assign(Options& o, const std::string& name, const std::string& v)
@@ -78,6 +79,7 @@ bool assign(Options& o, const std::string& name, const std::string& v)
     else if (name == "shadows") o.shadows = isOn(v);
     else if (name == "vsync") o.vsync = isOn(v);
     else if (name == "draw") o.gpu = lower(v) == "gpu";
+    else if (name == "fxaa") o.fxaa = isOn(v);
     else if (name == "msaa") {
         const int n = std::atoi(v.c_str());
         o.msaa = n >= 8 ? 8 : n >= 4 ? 4 : n >= 2 ? 2 : 0;
@@ -89,6 +91,9 @@ bool assign(Options& o, const std::string& name, const std::string& v)
 unsigned optionsGeneration = 1;
 bool canGpu = true;
 
+// [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): the shapes are followed for both
+void followShapes(const Options& o) { setGpuDrawing((o.gpu && canGpu) || o.fxaa); }
+
 Options& theOptions()
 {
     static Options o = [] {
@@ -97,7 +102,7 @@ Options& theOptions()
             if (const char* v = std::getenv(n.env))
                 if (*v)
                     assign(i, n.name, v);
-        setGpuDrawing(i.gpu && canGpu);
+        followShapes(i);
         return i;
     }();
     return o;
@@ -355,7 +360,7 @@ bool setOption(const std::string& name, const std::string& value)
         return false;
     if (option(name) != before) {
         ++optionsGeneration;
-        setGpuDrawing(o.gpu && canGpu);
+        followShapes(o);
         allViews([](View& v) {
             if (!options().hud && v.mode() == View::Floating)
                 v.floatOrDock();   // no display, no window of its own
@@ -372,16 +377,18 @@ std::string option(const std::string& name)
     auto b = [](bool v) { return std::string(v ? "on" : "off"); };
     return name == "api" ? o.api : name == "hud" ? b(o.hud) : name == "hdrswitch" ? b(o.hdrSwitch) : name == "hdr" ? b(o.hdr) :
            name == "shadows" ? b(o.shadows) : name == "vsync" ? b(o.vsync) :
+           name == "fxaa" ? b(o.fxaa) :
            name == "draw" ? std::string(o.gpu ? "gpu" : "cpu") : name == "msaa" ? (o.msaa ? std::to_string(o.msaa) : "off") : std::string();
 }
 
 void setGpuCapable(bool can)
 {
     canGpu = can;
-    setGpuDrawing(theOptions().gpu && can);
+    followShapes(theOptions());
 }
 
 bool gpuCapable() { return canGpu; }
+bool fxaaOn() { return theOptions().fxaa && !(theOptions().gpu && canGpu); }
 
 // [patched] 0.37.43.00: see gfxhud.h
 static bool canVsync = true;
@@ -1115,6 +1122,61 @@ void View::setFloatArrow(bool b) { floatArrow_ = b; }
 // Composer
 // ---------------------------------------------------------------------------
 
+// [patched] 0.39.22, requested by Forrest Cowcat (2026-12-31 "做3 和4"): FXAA in its short form, the arithmetic of
+// win32rhi/d3d11/rhi_d3d11.cpp's shader (four diagonal neighbours find an edge and its direction, taps along it are
+// mixed), on the CPU, where the Scene has something slanted.  Only v's pixels are looked at
+namespace {
+
+struct Rgb { float r, g, b; };
+inline Rgb rgbOf(uint32_t p) { return {float((p >> 16) & 255) / 255, float((p >> 8) & 255) / 255, float(p & 255) / 255}; }
+inline float luma(const Rgb& c) { return c.r * 0.299f + c.g * 0.587f + c.b * 0.114f; }
+inline Rgb mixed(const Rgb& a, const Rgb& b, float k)
+{
+    return {a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k};
+}
+
+struct Smoother {
+    const uint32_t* px;
+    int stride;
+    Rect v;
+    uint32_t at(int x, int y) const
+    {
+        x = std::max(v.x, std::min(v.x + v.w - 1, x));
+        y = std::max(v.y, std::min(v.y + v.h - 1, y));
+        return px[std::ptrdiff_t(y) * stride + x] & 0xffffffu;
+    }
+    Rgb tap(float x, float y) const               // between pixels; whole numbers: their centres
+    {
+        const float fx = std::floor(x), fy = std::floor(y);
+        const int ix = int(fx), iy = int(fy);
+        return mixed(mixed(rgbOf(at(ix, iy)), rgbOf(at(ix + 1, iy)), x - fx),
+                     mixed(rgbOf(at(ix, iy + 1)), rgbOf(at(ix + 1, iy + 1)), x - fx), y - fy);
+    }
+    uint32_t pixel(int x, int y) const
+    {
+        const uint32_t m = at(x, y);
+        const uint32_t nw = at(x - 1, y - 1), ne = at(x + 1, y - 1), sw = at(x - 1, y + 1), se = at(x + 1, y + 1);
+        if (nw == m && ne == m && sw == m && se == m)
+            return m;
+        const float lM = luma(rgbOf(m)), lNW = luma(rgbOf(nw)), lNE = luma(rgbOf(ne)), lSW = luma(rgbOf(sw)), lSE = luma(rgbOf(se));
+        const float lo = std::min({lM, lNW, lNE, lSW, lSE}), hi = std::max({lM, lNW, lNE, lSW, lSE});
+        if (hi - lo < std::max(0.0625f, hi * 0.166f))
+            return m;                             // no edge here
+        float dx = -((lNW + lNE) - (lSW + lSE)), dy = (lNW + lSW) - (lNE + lSE);
+        const float k = 1.0f / (std::min(std::fabs(dx), std::fabs(dy)) + std::max((lNW + lNE + lSW + lSE) * 0.03125f, 0.0078125f));
+        dx = std::max(-4.0f, std::min(4.0f, dx * k));
+        dy = std::max(-4.0f, std::min(4.0f, dy * k));
+        const float X = float(x), Y = float(y);
+        const Rgb a = mixed(tap(X - dx / 6, Y - dy / 6), tap(X + dx / 6, Y + dy / 6), 0.5f);
+        const Rgb b = mixed(a, mixed(tap(X - dx / 2, Y - dy / 2), tap(X + dx / 2, Y + dy / 2), 0.5f), 0.5f);
+        const float lB = luma(b);
+        const Rgb& c = lB < lo || lB > hi ? a : b;
+        return uint32_t(c.r * 255 + 0.5f) << 16 | uint32_t(c.g * 255 + 0.5f) << 8 | uint32_t(c.b * 255 + 0.5f);
+    }
+};
+
+}  // namespace
+
 void Composer::copy(const uint32_t* px, int stride, Rect r, const std::vector<Placed>& placed, bool hdr)
 {
     r = both(r, Rect{0, 0, w_, h_});
@@ -1127,6 +1189,21 @@ void Composer::copy(const uint32_t* px, int stride, Rect r, const std::vector<Pl
         for (int x = 0; x < r.w; ++x)
             d[x] = (s[x] & 0xffffffu) | top;
     }
+    if (fxaa_)
+        for (const Placed& p : placed) {
+            const Rect at = both(p.at, Rect{0, 0, w_, h_}), v = both(r, at);
+            if (v.w <= 0 || !p.scene || !p.scene->ok())
+                continue;
+            p.scene->slanted(Rect{v.x - p.at.x, v.y - p.at.y, v.w, v.h}, slanted_);
+            const Smoother f{px, stride, at};
+            for (int y = 0; y < v.h; ++y) {
+                const uint8_t* m = slanted_.data() + size_t(y) * size_t(v.w);
+                uint32_t* d = out_.data() + size_t(v.y + y) * size_t(w_) + v.x;
+                for (int x = 0; x < v.w; ++x)
+                    if (m[x])
+                        d[x] = f.pixel(v.x + x, v.y + y) | top;
+            }
+        }
     if (!hdr)
         return;
     for (const Placed& p : placed) {
@@ -1145,7 +1222,8 @@ const uint32_t* Composer::compose(const uint32_t* px, int w, int h, int stride, 
                                   const std::vector<Placed>& placed, bool hdr)
 {
     changed_.clear();
-    all_ = n < 0 || w != w_ || h != h_ || hdr != hdr_ || placed.size() != shown_.size();
+    const bool fxaa = fxaaOn();
+    all_ = n < 0 || w != w_ || h != h_ || hdr != hdr_ || fxaa != fxaa_ || placed.size() != shown_.size();
     for (size_t i = 0; !all_ && i < placed.size(); ++i) {
         const Rect &a = placed[i].at, &b = shown_[i].at;
         all_ = placed[i].view != shown_[i].view || a.x != b.x || a.y != b.y || a.w != b.w || a.h != b.h ||
@@ -1154,6 +1232,7 @@ const uint32_t* Composer::compose(const uint32_t* px, int w, int h, int stride, 
     w_ = w;
     h_ = h;
     hdr_ = hdr;
+    fxaa_ = fxaa;
     const Rect whole{0, 0, w, h};
     if (all_) {
         out_.resize(size_t(w) * size_t(h));
@@ -1163,9 +1242,12 @@ const uint32_t* Composer::compose(const uint32_t* px, int w, int h, int stride, 
         changed_.push_back(whole);
     } else
         for (int i = 0; i < n; ++i) {
-            const Rect r = both(dirty[i], whole);
-            if (r.w > 0)
-                changed_.push_back(r);
+            Rect r = both(dirty[i], whole);
+            if (r.w <= 0)
+                continue;
+            if (fxaa && !placed.empty())          // 0.39.22: its edges' pixels, too
+                r = both(Rect{r.x - kFxaaReach, r.y - kFxaaReach, r.w + 2 * kFxaaReach, r.h + 2 * kFxaaReach}, whole);
+            changed_.push_back(r);
         }
     for (const Rect& r : changed_)
         copy(px, stride, r, placed, hdr);

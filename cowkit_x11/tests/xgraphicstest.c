@@ -38,9 +38,15 @@ static void check(int ok, const char* what)
 
 static void keep(const char* name, const char* value) { snprintf(kept, sizeof kept, "%s=%s", name, value); }
 
+#if defined(_WIN32) && !defined(_MSC_VER)   /* [patched] 0.39.20: MinGW-w64 with msvcrt has no timespec_get */
+__declspec(dllimport) unsigned long long __stdcall GetTickCount64(void);
+#endif
 /* [patched] 0.37.43.00: by the clock (a wait ends early when an event comes) */
 static double seconds(void)
 {
+#if defined(_WIN32) && !defined(_MSC_VER)
+    return (double)GetTickCount64() / 1e3;
+#else
     struct timespec t;
 #ifdef _WIN32
     timespec_get(&t, TIME_UTC);
@@ -48,6 +54,7 @@ static double seconds(void)
     clock_gettime(CLOCK_MONOTONIC, &t);   /* (Android has timespec_get only since API 29) */
 #endif
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+#endif
 }
 
 static void run(int ms)

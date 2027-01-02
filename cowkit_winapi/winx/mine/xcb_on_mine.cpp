@@ -39,6 +39,9 @@ struct iovec {
 #include <map>
 #include <string>
 #include <vector>
+#ifndef _WIN32
+extern "C" int yoursWantsText(unsigned long); // winx/screen.cpp
+#endif
 struct xcb_connection_t {
     Display *d = nullptr;
     unsigned count = 1; // a request's number; an event has the number of the last request before it
@@ -287,6 +290,9 @@ extern "C" {
 xcb_connection_t *xcb_connect(const char *, int *which) {
     auto c = new xcb_connection_t;
     connections.push_back(c);
+#ifndef _WIN32
+    CowkitX11SetWantsText(yoursWantsText); // 0.39.21
+#endif
     CowkitX11SetScale(1.0); // a Win32 program counts in the screen's pixels, or in Windows' of 96 dpi when it knows no scales
     c->d = XOpenDisplay(nullptr);
     if (which)

@@ -28,6 +28,9 @@
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <rhi/qrhi.h>
+#ifdef Q_OS_WIN
+#define COWKIT_X11_QRHI_D3D11
+#endif
 #if QT_CONFIG(vulkan)
 #define COWKIT_X11_QRHI_VULKAN
 #endif
@@ -45,6 +48,10 @@
 #endif
 #ifdef Q_OS_WIN
 #include <QtGui/qrhid3d11.h>
+#define COWKIT_X11_QRHI_D3D11
+#elif defined(Q_OS_CYGWIN) && __has_include(<QtGui/qrhid3d11.h>)   // [patched] 0.39.26, requested by Forrest Cowcat: a Cygwin program too, when its Qt has Windows' own windows (not_cowkit's qt5152_cygwin)
+#include <QtGui/qrhid3d11.h>
+#define COWKIT_X11_QRHI_D3D11
 #endif
 #else
 #include <private/qrhi_p.h>
@@ -56,6 +63,7 @@
 #endif
 #ifdef Q_OS_WIN
 #include <private/qrhid3d11_p.h>
+#define COWKIT_X11_QRHI_D3D11
 #endif
 #endif
 #endif

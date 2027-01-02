@@ -65,6 +65,46 @@ void CowkitX11TestKey(unsigned long keysym, unsigned int state, int press);
 /* the test is over: the windowing system's own input counts again (to try the program by hand) */
 void CowkitX11TestEnd(void);
 
+/* (CowKit 0.39.27, requested by Forrest Cowcat, 2027-01-01) What the program shows, written to files: for tests, and for
+   another program (a script, an AI) that uses this one.  Each returns 1, or 0 when it could not.
+   CowkitX11SavePng: window's picture with what is in it, as it is drawn (8-bit RGB PNG).  window 0: the screen as X has it,
+   every shown top-level window at its place, in stacking order, the insides only (title bars and frames are the windowing
+   system's); a pixel of that picture is the screen coordinate that CowkitX11TestMotion takes.  It is as large as the screen,
+   or larger when a window goes past the screen's right or lower edge.
+   CowkitX11SaveWindows: the X windows as JSON: the screen's size, the pointer, the focus, and the tree of windows from the
+   top-level ones (in stacking order, the last one on top): id, title, class, place on the screen, size, mapped, shown.
+   CowkitX11SaveWidgets: the widgets as JSON, written by the toolkit's side: for Motif, cowkit_x11/xm/widgets_xm.cpp,
+   which a program adds to its sources (name, class, place on the screen, label, value, state of every widget and gadget of
+   the shown windows).  0 when the program has no such writer. */
+int CowkitX11SavePng(unsigned long window, const char *path);
+int CowkitX11SaveWindows(const char *path);
+int CowkitX11SaveWidgets(const char *path);
+typedef int (*CowkitX11WidgetsWriter)(void *display, const char *path);
+void CowkitX11SetWidgetsWriter(CowkitX11WidgetsWriter writer);
+
+/* (CowKit 0.39.27, requested by Forrest Cowcat) The program used from outside, with nothing of it changed: the environment
+   variable COWKIT_X11_REMOTE=<folder> (an existing one) before the program starts.  The program then writes
+   <folder>/ready.txt once its display is open, and looks for <folder>/command.txt about twenty times a second from its own
+   event loop (CowkitX11WaitForEvents).  Write that file under another name and rename it, so that it is never read half.
+   It is taken away, its lines are done in order, and then <folder>/result.txt is written (renamed into place too): one line
+   for each command, "ok ..." or "error ...".  Take result.txt away before the next command.txt.
+   0.39.28: each round is also added to the end of <folder>/log.txt, which is never emptied from here: a "# <time>" line, then
+   each command as it was and its answer as "# ok" or "# error: <why>".  command.txt skips lines that begin with #, so a copy
+   of log.txt, or of a part of it, is a command.txt that does the same again.  COWKIT_X11_REMOTE_LOG=0: no log.  File names in commands
+   are relative to the folder.  Commands, one a line (# starts a remark):
+     screen FILE            CowkitX11SavePng(0, FILE)            png FILE WINDOW     one window (an id as in windows' JSON)
+     windows FILE           CowkitX11SaveWindows                 widgets FILE        CowkitX11SaveWidgets
+     move X Y               the pointer, screen coordinates      press [B]  release [B]    button 1 - 5 (1 if left out)
+     click X Y [B]          move, press, release                 doubleclick X Y [B]
+     key NAME [shift] [ctrl] [alt]    down and up; NAME is an X keysym's: Return, Escape, Tab, Left, F1, a, A, 1 ...
+     keydown NAME [...]  keyup NAME [...]
+     text ANY TEXT          typed key by key (Latin-1; the rest of the line)
+     wait MS                the program goes on for so long      raise WINDOW        a top-level window to the front
+     info                   the screen's size, the pointer, how windows are shown
+     end                    the windowing system's own mouse and keys count again (they do not from the first input command on)
+   Without the variable nothing of this exists in the running program.  CowkitX11RemoteFolder: the folder, or "". */
+const char *CowkitX11RemoteFolder(void);
+
 /* (CowKit 0.37.5, requested by Forrest Cowcat) A test driver inside the program: hook is called
    about every interval_ms milliseconds from the program's own event loop (from
    CowkitX11WaitForEvents, i.e. while Xt waits for input), never from inside an X call, with the
@@ -119,9 +159,11 @@ const char *CowkitX11PresenterKeys(void);
    CowkitX11GraphicsView, smoothly and not pixel for pixel as X (what the program draws from then on: have it draw
    again after a change); "msaa": "off", "2", "4", "8" samples a pixel then.  "candraw", to read only: "off", this
    build or graphics API can not (Direct3D 11 with Win32RHI can).
+   (0.39.22) "fxaa": "on" / "off": slanted lines and curves of those windows smoothed after they are drawn, all else
+   left as it is, by the CPU: with every graphics API and without one.  Not while "draw" is "gpu" and can be.
    CowkitX11SetGraphicsOption sets one (0: no such name or value); CowkitX11ChangeGraphicsOption is the user's
    choice in a menu: it is also given to the keeper, which keeps it for the next start.  An environment
-   variable (COWKIT_GRAPHICS_HUD, _HDRSWITCH, _HDR, _SHADOWS, _VSYNC, _DRAW, _MSAA) wins: ...Forced says so.
+   variable (COWKIT_GRAPHICS_HUD, _HDRSWITCH, _HDR, _SHADOWS, _VSYNC, _DRAW, _MSAA, _FXAA) wins: ...Forced says so.
    The menu: a right click on a display sends its window a ClientMessage of type "COWKIT_GRAPHICS_MENU",
    format 32, data.l[0], [1] the place on the screen, [2] the time.  Its items for this window:
    CowkitX11GraphicsState, and CowkitX11GraphicsDo with "hide" (or show), "float" (or dock), "column" (one, or both: 0.37.35.09), "hdr" (on, off, or why

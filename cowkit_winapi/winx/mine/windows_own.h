@@ -94,6 +94,9 @@ COWKIT_OWN(UnionRect)
 COWKIT_OWN(WindowFromPoint)
 COWKIT_OWN(UnregisterClassW)
 COWKIT_OWN(GetMonitorInfoW)
+COWKIT_OWN(MonitorFromPoint)
+COWKIT_OWN(IsZoomed)
+COWKIT_OWN(IsClipboardFormatAvailable)
 #undef COWKIT_OWN
 #define AdjustWindowRectEx cowkitOwn_AdjustWindowRectEx
 #define BeginPaint cowkitOwn_BeginPaint
@@ -152,3 +155,6 @@ COWKIT_OWN(GetMonitorInfoW)
 #define WindowFromPoint cowkitOwn_WindowFromPoint
 #define UnregisterClassW cowkitOwn_UnregisterClassW
 #define GetMonitorInfoW cowkitOwn_GetMonitorInfoW
+#define MonitorFromPoint cowkitOwn_MonitorFromPoint
+#define IsZoomed cowkitOwn_IsZoomed
+#define IsClipboardFormatAvailable cowkitOwn_IsClipboardFormatAvailable

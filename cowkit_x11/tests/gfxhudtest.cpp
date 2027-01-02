@@ -21,6 +21,7 @@
 // is untouched with every option off, comes back whole when they are switched off again, and the clicks
 // do what Consed's do.  Last line: "GFXHUDTEST RESULT: PASS" or FAIL.
 #include "../graphics/gfxhud.h"
+#include "../graphics/gfxscene.h"   // 0.39.22: FXAA
 
 #include <chrono>
 #include <cstdio>
@@ -119,6 +120,73 @@ int main(int argc, char** argv)
     check(kept.empty() && !options().shadows, "setOption does not keep");
     changeOption("shadows", "on");
     check(kept == "shadows=on" && options().shadows, "changeOption keeps");
+
+    // 0.39.22: FXAA
+    {
+        setOption("fxaa", "on");
+        check(gpuDrawing.on && fxaaOn(), "FXAA chosen while the program runs: the shapes are followed from now on");
+        const int w = 60, h = 40;
+        Scene s(v_w, v_h);
+        std::vector<uint32_t> q(size_t(W) * H, 0xffffffu);
+        const Scene::Clips all{ { 0, 0, v_w, v_h } };
+        ScenePen pen;
+        const Rect white{ 0, 0, v_w, v_h };
+        pen.rgb = 0xffffff;
+        s.rects(&white, 1, pen, all);
+        pen.rgb = 0;
+        int line[4] = { 5, 5, 5 + w, 5 + h };
+        s.lines(line, 2, pen, all);
+        auto dot = [&](int x, int y) { q[size_t(at.y + y) * W + size_t(at.x + x)] = 0; };
+        for (int x = 0; x <= w; ++x)                  // a staircase, as X draws the line
+            dot(5 + x, 5 + (x * h + w / 2) / w);
+        for (int y = 0; y < 30; ++y)                  // an upright line
+            dot(80, 5 + y);
+        std::vector<uint8_t> ink(9 * 9, 0);           // a letter's slanted stroke
+        for (int k = 0; k < 9; ++k) {
+            ink[size_t(k) * 9 + size_t(k)] = 1;
+            dot(90 + k, 10 + k);
+        }
+        s.mask(90, 10, 9, 9, ink.data(), pen, all);
+        std::vector<Placed> one{ { &v, at, &s } };
+        Composer f;
+        const uint32_t* first = f.compose(q.data(), W, H, W, nullptr, -1, one, false);
+        const std::vector<uint32_t> whole(first, first + W * H);
+        const Rect stairs{ at.x + 2, at.y + 2, w + 8, h + 8 };
+        int gray = 0, other = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                if ((whole[size_t(y) * W + size_t(x)] & 0xffffffu) != q[size_t(y) * W + size_t(x)])
+                    ++(x >= stairs.x && x < stairs.x + stairs.w && y >= stairs.y && y < stairs.y + stairs.h ? gray : other);
+        check(gray > 40, "FXAA: the slanted line is smoothed");
+        check(other == 0, "FXAA: text and an upright line stay as drawn");
+        // a small change: the same picture as all of it anew
+        for (int k = 0; k < 6; ++k) {
+            const uint32_t old = q[size_t(at.y + 5 + 14 + k) * W + size_t(at.x + 5 + 21 + k)];
+            q[size_t(at.y + 5 + 14 + k) * W + size_t(at.x + 5 + 21 + k)] = old ? 0u : 0xffffffu;
+        }
+        const Rect part{ at.x + 26, at.y + 19, 6, 6 };
+        const uint32_t* a = f.compose(q.data(), W, H, W, &part, 1, one, false);
+        const std::vector<uint32_t> little(a, a + W * H);
+        Composer g;
+        check(same(g.compose(q.data(), W, H, W, nullptr, -1, one, false), little), "FXAA: a small change gives the whole picture's pixels");
+        // the slanted line: covered by a rectangle it is no longer there, and text over it stays sharp
+        std::vector<uint8_t> m;
+        const Rect all1{ 0, 0, v_w, v_h };
+        auto marks = [&](const Rect& r) { s.slanted(r, m); return int(std::count(m.begin(), m.end(), uint8_t(1))); };
+        check(marks(all1) > 2 * w && marks(all1) < 8 * w, "FXAA: the pixels beside the slanted line, and no others");
+        check(marks({ 70, 0, 100, 60 }) == 0, "FXAA: none for text and an upright line");
+        const Rect box{ 5, 5, 30, 40 };
+        pen.rgb = 0xffffff;
+        s.rects(&box, 1, pen, all);
+        check(marks(box) == 0 && marks({ 40, 5, 30, 40 }) > 20, "FXAA: a rectangle takes its part of the line away");
+        pen.rgb = 0;
+        std::vector<uint8_t> block(9 * 9, 1);
+        s.mask(40, 25, 9, 9, block.data(), pen, all);
+        check(marks({ 39, 24, 11, 11 }) == 0, "FXAA: text over the line stays sharp");
+        setOption("fxaa", "off");
+        check(same(f.compose(q.data(), W, H, W, nullptr, 0, one, false), q) && f.all(), "FXAA off: as drawn again, all of it");
+        check(!gpuDrawing.on, "FXAA off: the shapes are no longer followed");
+    }
 
     // the performance display
     setOption("hud", "on");

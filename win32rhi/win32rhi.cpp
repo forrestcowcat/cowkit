@@ -23,7 +23,7 @@
 // The API names and the one device: start() hands over to the backend asked for (d3d11/rhi_d3d11.cpp;
 // [patched] 0.37.19: d3d12/rhi_d3d12.cpp).
 #include "backend.h"
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__CYGWIN__)
 #include "opengl/rhi_opengl.h"
 #include "d3d9/rhi_d3d9.h"
 #include "d3d11/rhi_d3d11.h"
@@ -44,7 +44,7 @@ struct Backend {
 };
 #define RHI(id, ns, label) {Api::id, #ns, label, ns::start, ns::stop, ns::info, ns::createPresenter}
 const Backend entries[] = {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__CYGWIN__)
     RHI(D3D11,d3d11,"Direct3D 11"), RHI(D3D12,d3d12,"Direct3D 12"),
     RHI(OpenGL,opengl,"OpenGL"), RHI(D3D9,d3d9,"Direct3D 9"),
     RHI(Vulkan,vulkan,"Vulkan"), RHI(OpenGLES,gles,"OpenGL ES"),
@@ -86,7 +86,7 @@ void stop() {
 Api started() { return active ? active->id : Api::None; }
 // [patched] CowKit 0.37.38, requested by Forrest Cowcat: the look of the last step (Direct3D 11 first)
 bool compiledWith(Feature f) {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__CYGWIN__)
     return d3d11::compiledWith(f);
 #else
     (void)f;
@@ -94,7 +94,7 @@ bool compiledWith(Feature f) {
 #endif
 }
 bool supports(Feature f) {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__CYGWIN__)
     return active && active->id == Api::D3D11 && d3d11::supports(f);
 #else
     (void)f;

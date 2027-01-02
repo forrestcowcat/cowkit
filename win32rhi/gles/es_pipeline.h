@@ -3,7 +3,7 @@
 #include "../frame.h"
 #include <cstring>
 #include <string>
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__CYGWIN__)
 #define CK_ES_CALL __stdcall
 #else
 #define CK_ES_CALL
